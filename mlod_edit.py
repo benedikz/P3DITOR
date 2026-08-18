@@ -332,6 +332,10 @@ HTML = r"""<!DOCTYPE html>
    <option value="x">Jen osa X</option><option value="y">Jen osa Y</option><option value="z">Jen osa Z</option>
   </select>
  </div>
+ <div class="sec" id="selCtl" style="display:none">
+  <div class="lbl">Vybrat &middot; co označovat</div>
+  <button id="selMA" class="on">Vše</button><button id="selMF">Jen plochy</button><button id="selME">Jen hrany</button>
+ </div>
  <div class="sec" id="impCtl" style="display:none">
   <div class="lbl">Vtisk &middot; režim</div>
   <select id="impOp">
@@ -341,10 +345,12 @@ HTML = r"""<!DOCTYPE html>
   <select id="impShape">
    <option value="sphere" selected>Koule</option><option value="cyl">Válec</option><option value="box">Kvádr</option>
   </select>
-  <div class="lbl">Velikost <span class="val" id="impSzV">20</span> mm
-   &middot; hloubka <span class="val" id="impDpV">40</span> %</div>
-  <input type="range" id="impSz" min="4" max="80" value="20">
-  <input type="range" id="impDp" min="10" max="100" value="40">
+  <div class="lbl">Šířka <span class="val" id="impWV">20</span> &middot;
+   výška <span class="val" id="impHV">20</span> &middot;
+   hloubka <span class="val" id="impDV">8</span> mm</div>
+  <input type="range" id="impW" min="1" max="120" value="20">
+  <input type="range" id="impH" min="1" max="120" value="20">
+  <input type="range" id="impD" min="1" max="120" value="8">
  </div>
  <div class="sec" id="cutCtl" style="display:none">
   <div class="lbl">Řez &middot; klikej body obrysu na plochu</div>
@@ -709,26 +715,35 @@ function render(){
  if(hover&&tool==='imp'){
   const P=impParams(hover);
   const seg=[];
-  function circle(c,ax1,ax2,r){
+  function ellipse(c,ax1,ax2,r1,r2){
    for(let i=0;i<32;i++){const a=i/32*Math.PI*2,b=(i+1)/32*Math.PI*2;
-    seg.push(c[0]+r*(Math.cos(a)*ax1[0]+Math.sin(a)*ax2[0]),
-             c[1]+r*(Math.cos(a)*ax1[1]+Math.sin(a)*ax2[1]),
-             c[2]+r*(Math.cos(a)*ax1[2]+Math.sin(a)*ax2[2]),
-             c[0]+r*(Math.cos(b)*ax1[0]+Math.sin(b)*ax2[0]),
-             c[1]+r*(Math.cos(b)*ax1[1]+Math.sin(b)*ax2[1]),
-             c[2]+r*(Math.cos(b)*ax1[2]+Math.sin(b)*ax2[2]));}}
+    seg.push(c[0]+Math.cos(a)*r1*ax1[0]+Math.sin(a)*r2*ax2[0],
+             c[1]+Math.cos(a)*r1*ax1[1]+Math.sin(a)*r2*ax2[1],
+             c[2]+Math.cos(a)*r1*ax1[2]+Math.sin(a)*r2*ax2[2],
+             c[0]+Math.cos(b)*r1*ax1[0]+Math.sin(b)*r2*ax2[0],
+             c[1]+Math.cos(b)*r1*ax1[1]+Math.sin(b)*r2*ax2[1],
+             c[2]+Math.cos(b)*r1*ax1[2]+Math.sin(b)*r2*ax2[2]);}}
+  const off=k=>[P.c[0]+P.n[0]*k,P.c[1]+P.n[1]*k,P.c[2]+P.n[2]*k];
   if(P.shape==='sphere'){
-   circle(P.c,P.t1,P.t2,P.sz);circle(P.c,P.t1,P.n,P.sz);circle(P.c,P.t2,P.n,P.sz);}
+   ellipse(P.c,P.t1,P.t2,P.hw,P.hv);
+   ellipse(P.c,P.t1,P.n,P.hw,P.hn);
+   ellipse(P.c,P.t2,P.n,P.hv,P.hn);}
   else if(P.shape==='cyl'){
-   const cT=[P.c[0]+P.n[0]*P.hh,P.c[1]+P.n[1]*P.hh,P.c[2]+P.n[2]*P.hh];
-   const cB=[P.c[0]-P.n[0]*P.hh,P.c[1]-P.n[1]*P.hh,P.c[2]-P.n[2]*P.hh];
-   circle(cT,P.t1,P.t2,P.sz);circle(cB,P.t1,P.t2,P.sz);}
+   ellipse(off(P.hn),P.t1,P.t2,P.hw,P.hv);
+   ellipse(off(-P.hn),P.t1,P.t2,P.hw,P.hv);
+   for(const [sa,sb] of [[1,0],[-1,0],[0,1],[0,-1]])
+    seg.push(P.c[0]+P.t1[0]*P.hw*sa+P.t2[0]*P.hv*sb+P.n[0]*P.hn,
+             P.c[1]+P.t1[1]*P.hw*sa+P.t2[1]*P.hv*sb+P.n[1]*P.hn,
+             P.c[2]+P.t1[2]*P.hw*sa+P.t2[2]*P.hv*sb+P.n[2]*P.hn,
+             P.c[0]+P.t1[0]*P.hw*sa+P.t2[0]*P.hv*sb-P.n[0]*P.hn,
+             P.c[1]+P.t1[1]*P.hw*sa+P.t2[1]*P.hv*sb-P.n[1]*P.hn,
+             P.c[2]+P.t1[2]*P.hw*sa+P.t2[2]*P.hv*sb-P.n[2]*P.hn);}
   else{
    const cs=[];
    for(const sa of [-1,1])for(const sb of [-1,1])for(const sh2 of [-1,1])
-    cs.push([P.c[0]+P.t1[0]*P.sz*sa+P.t2[0]*P.sz*sb+P.n[0]*P.hh*sh2,
-             P.c[1]+P.t1[1]*P.sz*sa+P.t2[1]*P.sz*sb+P.n[1]*P.hh*sh2,
-             P.c[2]+P.t1[2]*P.sz*sa+P.t2[2]*P.sz*sb+P.n[2]*P.hh*sh2]);
+    cs.push([P.c[0]+P.t1[0]*P.hw*sa+P.t2[0]*P.hv*sb+P.n[0]*P.hn*sh2,
+             P.c[1]+P.t1[1]*P.hw*sa+P.t2[1]*P.hv*sb+P.n[1]*P.hn*sh2,
+             P.c[2]+P.t1[2]*P.hw*sa+P.t2[2]*P.hv*sb+P.n[2]*P.hn*sh2]);
    const ed=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
    for(const [a,b] of ed)seg.push(...cs[a],...cs[b]);}
   gl.bindBuffer(gl.ARRAY_BUFFER,bufB);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(seg),gl.DYNAMIC_DRAW);
@@ -807,7 +822,8 @@ function gizmoHit(ev){
  return best;}
 function axisParam(r,g,a){
  const w0=sub3(r.o,g),B=dot3(a,r.d),c=dot3(w0,a),ee=dot3(w0,r.d);
- const det=1-B*B;if(Math.abs(det)<1e-6)return null;
+ // pohled temer podel osy: parametr je numericky nestabilni a skace o rady
+ const det=1-B*B;if(det<0.02)return null;
  return (B*ee-c)/det;}
 function floodPlane(fi){
  const n0=faceNormal(faces[fi]);
@@ -845,7 +861,7 @@ function pickEdgeChain(ev){
  const prj=makeProj();
  const scr={};
  const S=vi=>{if(scr[vi]===undefined)scr[vi]=prj(pts[vi]);return scr[vi];};
- const done=new Set();let best=null,bd=14;
+ const done=new Set(),cands=[];
  for(const f of faces)for(let k=0;k<3;k++){const a=f.v[k],b=f.v[(k+1)%3];
   const key=a<b?a+'_'+b:b+'_'+a;if(done.has(key))continue;done.add(key);
   const pa=S(a),pb=S(b);
@@ -853,7 +869,22 @@ function pickEdgeChain(ev){
   const dx=pb[0]-pa[0],dy=pb[1]-pa[1],L2=dx*dx+dy*dy||1;
   let t=((ev.clientX-pa[0])*dx+(ev.clientY-pa[1])*dy)/L2;t=Math.max(0,Math.min(1,t));
   const d=Math.hypot(pa[0]+t*dx-ev.clientX,pa[1]+t*dy-ev.clientY);
-  if(d<bd){bd=d;best=[a,b];}}
+  if(d<14)cands.push([d,a,b]);}
+ // nabizi se nejblizsi hrana, ktera je opravdu videt - zakryte se preskoci
+ cands.sort((x,y)=>x[0]-y[0]);
+ const r0=ray(ev);
+ const seen=(a,b)=>{
+  for(const t of [0.5,0.25,0.75]){
+   const m=[pts[a][0]+(pts[b][0]-pts[a][0])*t,
+            pts[a][1]+(pts[b][1]-pts[a][1])*t,
+            pts[a][2]+(pts[b][2]-pts[a][2])*t];
+   const dv=sub3(m,r0.o),L=Math.hypot(dv[0],dv[1],dv[2])||1e-9;
+   const h=hitMesh({o:r0.o,d:[dv[0]/L,dv[1]/L,dv[2]/L]});
+   if(!h||h.t>=L-(0.001+L*1e-4))return true;}
+  return false;};
+ let best=null;
+ for(let i=0;i<cands.length&&i<12;i++)
+  if(seen(cands[i][1],cands[i][2])){best=[cands[i][1],cands[i][2]];break;}
  if(!best)return null;
  const vadj={};
  done.clear();
@@ -921,15 +952,21 @@ function applyBrush(hit,r){
 
 // ---- VTISK ----
 function impParams(hit){
- const sz=document.getElementById('impSz').value/1000;
- const dp=document.getElementById('impDp').value/100*sz;
+ const w=document.getElementById('impW').value/1000;
+ const v=document.getElementById('impH').value/1000;
+ const d=document.getElementById('impD').value/1000;
  const n=hit.n;
  let t1=norm3(cross(n,Math.abs(n[1])<0.9?[0,1,0]:[1,0,0]));
  const t2=cross(n,t1);
- const shape=document.getElementById('impShape').value;
- const hh=shape==='sphere'?sz:sz*0.75;
- const c=[hit.p[0]+n[0]*(hh-dp),hit.p[1]+n[1]*(hh-dp),hit.p[2]+n[2]*(hh-dp)];
- return {shape:shape,sz:sz,c:c,n:n,t1:t1,t2:t2,hh:hh};}
+ // sub: nastroj presahuje nad povrch, rez je presne d hluboko;
+ // uni: tvar stoji presne d nad povrchem a je mirne zapusteny, aby byl spoj vodotesny
+ const over=Math.max(0.001,d*0.15);
+ const op=document.getElementById('impOp').value;
+ const n0=op==='sub'?-d:-over, n1=op==='sub'?over:d;
+ const hn=(n1-n0)/2;
+ const c=[hit.p[0]+n[0]*(n0+hn),hit.p[1]+n[1]*(n0+hn),hit.p[2]+n[2]*(n0+hn)];
+ return {shape:document.getElementById('impShape').value,
+         c:c,n:n,t1:t1,t2:t2,hw:w/2,hv:v/2,hn:hn};}
 // rozdeleni oznacenych hran (bez prasklin, T-spoje resene 1/2/3-split)
 function splitEdges(marks){
   const mid={};
@@ -1119,24 +1156,24 @@ function impToolPolys(P,mat){
  const add=vs=>{const pl=csgPlane(vs);
   if(pl)out.push({v:vs,uv:vs.map(()=>[0,0]),m:mat,pl:pl});};
  if(P.shape==='box'){
-  const s=P.sz,h=P.hh;
-  const c=[[-s,-s,-h],[s,-s,-h],[s,s,-h],[-s,s,-h],
-           [-s,-s,h],[s,-s,h],[s,s,h],[-s,s,h]].map(q=>V(q[0],q[1],q[2]));
+  const s=P.hw,u=P.hv,h=P.hn;
+  const c=[[-s,-u,-h],[s,-u,-h],[s,u,-h],[-s,u,-h],
+           [-s,-u,h],[s,-u,h],[s,u,h],[-s,u,h]].map(q=>V(q[0],q[1],q[2]));
   for(const [i,j,k,l] of [[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]])
    add([c[i],c[j],c[k],c[l]]);}
  else if(P.shape==='cyl'){
-  const N=24,s=P.sz,h=P.hh;
+  const N=24,h=P.hn;
   const ring=hh=>{const r=[];
-   for(let i=0;i<N;i++){const a=i/N*2*Math.PI;r.push(V(Math.cos(a)*s,Math.sin(a)*s,hh));}
+   for(let i=0;i<N;i++){const a=i/N*2*Math.PI;r.push(V(Math.cos(a)*P.hw,Math.sin(a)*P.hv,hh));}
    return r;};
   const lo=ring(-h),hi=ring(h);
   for(let i=0;i<N;i++){const j=(i+1)%N;add([lo[i],lo[j],hi[j],hi[i]]);}
   add(hi.slice());
   add(lo.slice().reverse());}
  else{
-  const LA=12,LO=20,s=P.sz;
+  const LA=12,LO=20;
   const pt=(li,lo)=>{const th=-Math.PI/2+li/LA*Math.PI,ph=lo/LO*2*Math.PI;
-   return V(Math.cos(th)*Math.cos(ph)*s,Math.cos(th)*Math.sin(ph)*s,Math.sin(th)*s);};
+   return V(Math.cos(th)*Math.cos(ph)*P.hw,Math.cos(th)*Math.sin(ph)*P.hv,Math.sin(th)*P.hn);};
   for(let li=0;li<LA;li++)for(let lo=0;lo<LO;lo++){
    const p00=pt(li,lo),p10=pt(li,lo+1),p11=pt(li+1,lo+1),p01=pt(li+1,lo);
    if(li===0)add([p00,p11,p01]);
@@ -1368,9 +1405,9 @@ cv.addEventListener('mousedown',e=>{
    if(!e.shiftKey){selF.clear();selV.clear();selEdge=null;}
    if(e.ctrlKey&&hit){for(const i of floodIsland(hit.fi))selF.add(i);
     rebuild();drawTex();return;}
-   const ch=hoverEdge||pickEdgeChain(e);
+   const ch=selMode==='face'?null:(hoverEdge||pickEdgeChain(e));
    if(ch){selEdge=ch;for(const v of ch.verts)selV.add(v);}
-   else if(hit){const pl=floodPlane(hit.fi);for(const i of pl)selF.add(i);}
+   else if(hit&&selMode!=='edge'){const pl=floodPlane(hit.fi);for(const i of pl)selF.add(i);}
    rebuild();drawTex();return;}
   if(!hit){if(tool==='tex'&&!e.shiftKey){selF.clear();selV.clear();rebuild();drawTex();}return;}
   if(tool==='tex'){
@@ -1406,7 +1443,9 @@ addEventListener('mousemove',e=>{
     const t=giz.bbMin[giz.axis]+d;
     d=Math.round(t/S)*S-giz.bbMin[giz.axis];}
    if(giz.scale){
-    const f=Math.max(0.05,1+d/Math.max(gizmoLen(),1e-6));
+    // pomer vzdalenosti od stredu gizma: nezavisi na zoomu a nemuze ujet o rady
+    let f=Math.abs(giz.s0)>1e-4?s/giz.s0:1+d/Math.max(gizmoLen(),1e-6);
+    f=Math.max(0.05,Math.min(20,f));
     for(const [vi,p0] of giz.orig){
      for(let k=0;k<3;k++){
       pts[vi][k]=a[k]?giz.g[k]+(p0[k]-giz.g[k])*f:p0[k];}}}
@@ -1423,7 +1462,7 @@ addEventListener('mousemove',e=>{
   drag.x=e.clientX;drag.y=e.clientY;render();return;}
  if(e.target===cv){
   hover=hitMesh(ray(e));
-  hoverEdge=(tool==='sel')?pickEdgeChain(e):null;
+  hoverEdge=(tool==='sel'&&selMode!=='face')?pickEdgeChain(e):null;
   render();}});
 addEventListener('mouseup',()=>{stroke=null;drag=null;giz=null;});
 cv.addEventListener('wheel',e=>{
@@ -1437,11 +1476,18 @@ cv.addEventListener('wheel',e=>{
 addEventListener('resize',render);
 
 // ---- UI ----
+let selMode='auto';   // auto | face | edge - co smi plain klik oznacit
+for(const [id,mo] of [['selMA','auto'],['selMF','face'],['selME','edge']])
+ document.getElementById(id).onclick=function(){selMode=mo;
+  for(const bid of ['selMA','selMF','selME'])
+   document.getElementById(bid).classList.toggle('on',bid===id);
+  hoverEdge=null;render();};
 for(const [id,t] of [['tGrab','grab'],['tPull','pull'],['tPush','push'],['tSmooth','smooth'],
                      ['tSel','sel'],['tTex','tex'],['tImp','imp'],['tCut','cut']])
  document.getElementById(id).onclick=function(){tool=t;
   document.querySelectorAll('.tools button').forEach(b=>b.classList.remove('on'));
   this.classList.add('on');
+  document.getElementById('selCtl').style.display=(t==='sel')?'block':'none';
   document.getElementById('impCtl').style.display=(t==='imp')?'block':'none';
   document.getElementById('cutCtl').style.display=(t==='cut')?'block':'none';
   document.getElementById('brushCtl').style.display=['grab','pull','push','smooth'].includes(t)?'block':'none';
@@ -1452,10 +1498,9 @@ document.getElementById('rad').oninput=function(){radius=this.value/1000;
  document.getElementById('radV').textContent=this.value;render();};
 document.getElementById('str').oninput=function(){strength=this.value/100;
  document.getElementById('strV').textContent=this.value;};
-document.getElementById('impSz').oninput=function(){
- document.getElementById('impSzV').textContent=this.value;render();};
-document.getElementById('impDp').oninput=function(){
- document.getElementById('impDpV').textContent=this.value;render();};
+for(const [sl,lb] of [['impW','impWV'],['impH','impHV'],['impD','impDV']])
+ document.getElementById(sl).oninput=function(){
+  document.getElementById(lb).textContent=this.value;render();};
 document.getElementById('cutDp').oninput=function(){
  document.getElementById('cutDpV').textContent=this.value;};
 document.getElementById('cutOut').onclick=()=>cutApply(1);
