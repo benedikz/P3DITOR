@@ -163,7 +163,7 @@
   </select>
   <input type="file" id="fileModel" accept=".json,application/json" style="display:none">
   <div class="hint">
-   <kbd>RMB</kbd> rotace &middot; <kbd>Shift+RMB</kbd> posun &middot; kolečko zoom &middot;
+   <kbd>RMB</kbd>/2 prsty rotace &middot; <kbd>Shift+RMB</kbd> posun &middot; pinch/kolečko zoom &middot;
    <kbd>WSAD/QE</kbd> let &middot; <kbd>Ctrl+Z</kbd> zpět &middot; <kbd>Del</kbd> smazat<br>
    <b>Vybrat</b>: najeď na hranu (zvýrazní se) a klikni; klik na plochu = rovina;
    dvojklik = celý kus. Šipky gizma = posun, <kbd>Shift</kbd>+šipka = škálování v ose,
@@ -1096,8 +1096,14 @@ addEventListener('mousemove',e=>{
   hoverEdge=(tool==='sel')?pickEdgeChain(e):null;
   render();}});
 addEventListener('mouseup',()=>{stroke=null;drag=null;giz=null;});
-cv.addEventListener('wheel',e=>{cam.dist*=e.deltaY>0?1.1:0.9;
- cam.dist=Math.max(0.02,Math.min(10,cam.dist));render();e.preventDefault();},{passive:false});
+cv.addEventListener('wheel',e=>{
+ if(e.ctrlKey||e.deltaMode!==0){// pinch (ctrlKey) nebo krokove kolecko mysi = zoom
+  cam.dist*=Math.exp(e.deltaMode===0?e.deltaY*0.01:Math.sign(e.deltaY)*0.1);
+  cam.dist=Math.max(0.02,Math.min(10,cam.dist));}
+ else{// dvouprsty swipe na touchpadu = orbit, znamenka pro natural scrolling
+  cam.yaw+=e.deltaX*0.005;
+  cam.pitch=Math.max(-1.5,Math.min(1.5,cam.pitch-e.deltaY*0.005));}
+ render();e.preventDefault();},{passive:false});
 addEventListener('resize',render);
 
 // ---- UI ----
