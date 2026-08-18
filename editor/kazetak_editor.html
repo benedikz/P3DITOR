@@ -133,6 +133,10 @@
   <button id="meshUp">Zjemnit</button><button id="meshDn">Zjednodušit</button>
   <button id="meshExt">Extrude</button>
   <button id="meshIn">Ke středu</button><button id="meshOut">Od středu</button>
+  <div class="lbl">Zkosení hrany &middot; šířka
+   <input type="number" id="bevW" value="2" min="0.1" step="0.5" style="width:56px;display:inline-block;padding:2px 6px"> mm &middot; segmenty
+   <input type="number" id="bevS" value="3" min="1" max="12" step="1" style="width:44px;display:inline-block;padding:2px 6px"></div>
+  <button id="meshBev">Zkosit / Zaoblit hranu</button>
   <button id="meshDel" class="danger">Smazat výběr</button>
  </div>
  <div class="sec">
@@ -166,7 +170,8 @@
    <kbd>RMB</kbd>/2 prsty rotace &middot; <kbd>Shift+RMB</kbd> posun &middot; pinch/kolečko zoom &middot;
    <kbd>WSAD/QE</kbd> let &middot; <kbd>Ctrl+Z</kbd> zpět &middot; <kbd>Del</kbd> smazat<br>
    <b>Vybrat</b>: najeď na hranu (zvýrazní se) a klikni; klik na plochu = rovina;
-   dvojklik = celý kus. Šipky gizma = posun, <kbd>Shift</kbd>+šipka = škálování v ose,
+   dvojklik = celý kus. Kliknutá hrana jde <b>Zkosit / Zaoblit</b> (sekce Síť).
+   Šipky gizma = posun, <kbd>Shift</kbd>+šipka = škálování v ose,
    žlutý střed = ke středu / od středu. Klávesové šipky = mm posuny.<br>
    Uložený <b>.json</b> mi předej &mdash; zapeču do hry (bake / bakenew).
   </div>
@@ -212,7 +217,7 @@ let wire=false, hover=null, stroke=null;
 
 function snap(){undoStack.push(JSON.stringify({p:pts,f:faces}));if(undoStack.length>40)undoStack.shift();}
 function undo(){if(!undoStack.length)return;const s=JSON.parse(undoStack.pop());
- pts=s.p;faces=s.f;selF.clear();selV.clear();buildAdj();rebuild();drawTex();}
+ pts=s.p;faces=s.f;selF.clear();selV.clear();selEdge=null;buildAdj();rebuild();drawTex();}
 
 function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
 function norm3(v){const l=Math.hypot(v[0],v[1],v[2])||1;return [v[0]/l,v[1]/l,v[2]/l];}
@@ -1035,11 +1040,11 @@ cv.addEventListener('mousedown',e=>{
    render();return;}
   const hit=hitMesh(r);
   if(tool==='sel'){
-   if(!e.shiftKey){selF.clear();selV.clear();}
+   if(!e.shiftKey){selF.clear();selV.clear();selEdge=null;}
    if(e.ctrlKey&&hit){for(const i of floodIsland(hit.fi))selF.add(i);
     rebuild();drawTex();return;}
    const ch=hoverEdge||pickEdgeChain(e);
-   if(ch)for(const v of ch.verts)selV.add(v);
+   if(ch){selEdge=ch;for(const v of ch.verts)selV.add(v);}
    else if(hit){const pl=floodPlane(hit.fi);for(const i of pl)selF.add(i);}
    rebuild();drawTex();return;}
   if(!hit){if(tool==='tex'&&!e.shiftKey){selF.clear();selV.clear();rebuild();drawTex();}return;}
@@ -1172,6 +1177,120 @@ function extrudeSel(){
  for(const fi of selF)for(const vi of faces[fi].v)selV.add(vi);
  buildAdj();rebuild();drawTex();}
 document.getElementById('meshExt').onclick=extrudeSel;
+
+// ---- zkoseni / zaobleni hrany ----
+let selEdge=null;  // posledni kliknuty retez hran {verts,pairs}
+function bevelChain(P,F,pairs,w,k){
+ const edgeKey=(a,b)=>a<b?a+'_'+b:b+'_'+a;
+ const adjV={};
+ for(const [a,b] of pairs){(adjV[a]=adjV[a]||[]).push(b);(adjV[b]=adjV[b]||[]).push(a);}
+ const ends=Object.keys(adjV).map(Number).filter(v=>adjV[v].length===1);
+ if(ends.length!==2)return 'vyber otevreny (nekruhovy) retez hran';
+ const order=[ends[0]];
+ for(;;){const cur=order[order.length-1],prev=order[order.length-2];
+  const nx=(adjV[cur]||[]).find(x=>x!==prev);
+  if(nx===undefined)break;
+  order.push(nx);}
+ const chainSet=new Set(order);
+ const chainEdges=new Set(pairs.map(([a,b])=>edgeKey(a,b)));
+ const touch=[],perEdge={};
+ F.forEach((f,fi)=>{let t=false;
+  for(let j=0;j<3;j++){if(chainSet.has(f.v[j]))t=true;
+   const key=edgeKey(f.v[j],f.v[(j+1)%3]);
+   if(chainEdges.has(key))(perEdge[key]=perEdge[key]||[]).push(fi);}
+  if(t)touch.push(fi);});
+ for(const key of chainEdges)
+  if((perEdge[key]||[]).length!==2)return 'hrana nema prave 2 plochy (neni manifold)';
+ // strany: soubezny BFS z obou ploch prvni hrany pres sdilene ne-retezove hrany
+ const byEdge={};
+ for(const fi of touch){const f=F[fi];
+  for(let j=0;j<3;j++){const key=edgeKey(f.v[j],f.v[(j+1)%3]);
+   if(!chainEdges.has(key))(byEdge[key]=byEdge[key]||[]).push(fi);}}
+ const firstKey=edgeKey(order[0],order[1]);
+ const flood=seed=>{const d={};d[seed]=0;const q=[seed];
+  while(q.length){const fi=q.shift(),f=F[fi];
+   for(let j=0;j<3;j++)for(const nf of byEdge[edgeKey(f.v[j],f.v[(j+1)%3])]||[])
+    if(d[nf]===undefined){d[nf]=d[fi]+1;q.push(nf);}}
+  return d;};
+ const dl=flood(perEdge[firstKey][0]),dr=flood(perEdge[firstKey][1]);
+ const side={};
+ for(const fi of touch){const l=dl[fi]??1e9,r=dr[fi]??1e9;side[fi]=l<=r?'L':'R';}
+ const fN=f=>{const a=P[f.v[0]],b=P[f.v[1]],c=P[f.v[2]];return norm3(cross(sub3(b,a),sub3(c,a)));};
+ const vFaces={};
+ for(const fi of touch)for(const v of F[fi].v)if(chainSet.has(v))(vFaces[v]=vFaces[v]||[]).push(fi);
+ // geometrie vsech radku se pocita drive, nez se cokoli pohne
+ const rowGeo=[];
+ for(let i=0;i<order.length;i++){const vi=order[i];
+  const t=norm3(sub3(P[order[Math.min(i+1,order.length-1)]],P[order[Math.max(i-1,0)]]));
+  const sideDir=s=>{let n=[0,0,0],c=[0,0,0],m=0;
+   for(const fi of vFaces[vi]||[]){if(side[fi]!==s)continue;
+    const fn=fN(F[fi]);n=[n[0]+fn[0],n[1]+fn[1],n[2]+fn[2]];m++;
+    for(const v of F[fi].v)for(let a=0;a<3;a++)c[a]+=P[v][a]/3;}
+   if(!m)return null;
+   let d=norm3(cross(norm3(n),t));
+   const cd=sub3([c[0]/m,c[1]/m,c[2]/m],P[vi]);
+   if(dot3(d,cd)<0)d=[-d[0],-d[1],-d[2]];
+   return d;};
+  const l=sideDir('L'),r=sideDir('R');
+  if(!l||!r)return 'u vrcholu retezu chybi plochy na jedne strane';
+  rowGeo.push({vi:vi,
+   p0:[P[vi][0]+l[0]*w,P[vi][1]+l[1]*w,P[vi][2]+l[2]*w],
+   p2:[P[vi][0]+r[0]*w,P[vi][1]+r[1]*w,P[vi][2]+r[2]*w],
+   c:[...P[vi]]});}
+ // od tud se meni geometrie: puvodni vrchol = levy kraj radku, oblouk pres puvodni roh
+ const rows={};
+ for(const g of rowGeo){const row=[g.vi];
+  P[g.vi]=g.p0;
+  for(let j=1;j<=k;j++){const s=j/k,a=(1-s)*(1-s),b=2*s*(1-s),c=s*s;
+   P.push([a*g.p0[0]+b*g.c[0]+c*g.p2[0],a*g.p0[1]+b*g.c[1]+c*g.p2[1],a*g.p0[2]+b*g.c[2]+c*g.p2[2]]);
+   row.push(P.length-1);}
+  rows[g.vi]=row;}
+ const uvOf=(f,vi)=>{for(let j=0;j<3;j++)if(f.v[j]===vi)return f.uv[j];return f.uv[0];};
+ for(const fi of touch){const f=F[fi];
+  if(side[fi]!=='L')f.v=f.v.map(v=>chainSet.has(v)?rows[v][k]:v);}
+ // pas mezi radky; sdilena hrana bezi opacne nez v leve plose
+ for(const [a,b] of pairs){const [f1,f2]=perEdge[edgeKey(a,b)];
+  const Lf=side[f1]==='L'?f1:f2,f=F[Lf];
+  let fwd=false;
+  for(let j=0;j<3;j++)if(f.v[j]===a&&f.v[(j+1)%3]===b)fwd=true;
+  const ua=uvOf(f,a),A=rows[a],B=rows[b];
+  for(let j=0;j<k;j++){
+   if(fwd){F.push({v:[B[j],A[j],A[j+1]],uv:[ua,ua,ua],m:f.m});
+    F.push({v:[B[j],A[j+1],B[j+1]],uv:[ua,ua,ua],m:f.m});}
+   else{F.push({v:[A[j],B[j],B[j+1]],uv:[ua,ua,ua],m:f.m});
+    F.push({v:[A[j],B[j+1],A[j+1]],uv:[ua,ua,ua],m:f.m});}}}
+ // rohy: useknuty vrchol necha v koncove plose diru podel oblouku - dolepit vejirem
+ const rowSet=new Set();
+ for(const g of rowGeo)for(const v of rows[g.vi])rowSet.add(v);
+ const dir={};
+ for(const f of F)for(let j=0;j<3;j++)dir[f.v[j]+'>'+f.v[(j+1)%3]]=f;
+ const step={};
+ for(const key in dir){const i=key.indexOf('>');const a=+key.slice(0,i),b=+key.slice(i+1);
+  if(dir[b+'>'+a]!==undefined)continue;
+  if(!(rowSet.has(a)||rowSet.has(b)))continue;
+  step[b]=step[b]===undefined?a:-1;}   // -1 = viceznacne, nevyplnovat
+ const used=new Set();
+ for(const s0 in step){const s=+s0;
+  if(used.has(s)||step[s]===-1)continue;
+  const loop=[s];let cur=step[s];
+  while(cur!==undefined&&cur!==-1&&cur!==s&&loop.length<=k+6){loop.push(cur);cur=step[cur];}
+  if(cur!==s||loop.length<3)continue;
+  for(const v of loop)used.add(v);
+  const bf=dir[loop[1]+'>'+loop[0]];
+  const uu=uvOf(bf,loop[0]);
+  for(let i=1;i<loop.length-1;i++)F.push({v:[loop[0],loop[i],loop[i+1]],uv:[uu,uu,uu],m:bf.m});}
+ return [...rowSet];}
+function bevelSel(){
+ if(!selEdge||!selEdge.pairs.length){alert('Nejdřív klikni na hranu nástrojem Vybrat.');return;}
+ const w=Math.max(0.05,+document.getElementById('bevW').value||2)/1000;
+ const k=Math.max(1,Math.min(12,Math.round(+document.getElementById('bevS').value||3)));
+ snap();
+ const res=bevelChain(pts,faces,selEdge.pairs,w,k);
+ if(typeof res==='string'){undoStack.pop();alert('Zkosení: '+res);return;}
+ selF.clear();selV.clear();selEdge=null;
+ for(const v of res)selV.add(v);
+ buildAdj();rebuild();drawTex();}
+document.getElementById('meshBev').onclick=bevelSel;
 function scaleSel(f){
  const s=selVerts();if(!s.size)return;
  const g=gizmoPos();if(!g)return;
