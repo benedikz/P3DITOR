@@ -333,6 +333,10 @@ HTML = r"""<!DOCTYPE html>
   </select>
  </div>
  <div class="sec" id="impCtl" style="display:none">
+  <div class="lbl">Vtisk &middot; režim</div>
+  <select id="impOp">
+   <option value="sub" selected>Odečíst (vtisk)</option><option value="uni">Sloučit (přilepit)</option>
+  </select>
   <div class="lbl">Vtisk &middot; tvar</div>
   <select id="impShape">
    <option value="sphere" selected>Koule</option><option value="cyl">Válec</option><option value="box">Kvádr</option>
@@ -385,6 +389,7 @@ HTML = r"""<!DOCTYPE html>
    <input type="number" id="bevW" value="2" min="0.1" step="0.5" style="width:56px;display:inline-block;padding:2px 6px"> mm &middot; segmenty
    <input type="number" id="bevS" value="3" min="1" max="12" step="1" style="width:44px;display:inline-block;padding:2px 6px"></div>
   <button id="meshBev">Zkosit / Zaoblit hranu</button>
+  <button id="meshJoin">Sloučit výběr (CSG)</button>
   <button id="meshDel" class="danger">Smazat výběr</button>
  </div>
  <div class="sec">
@@ -925,36 +930,6 @@ function impParams(hit){
  const hh=shape==='sphere'?sz:sz*0.75;
  const c=[hit.p[0]+n[0]*(hh-dp),hit.p[1]+n[1]*(hh-dp),hit.p[2]+n[2]*(hh-dp)];
  return {shape:shape,sz:sz,c:c,n:n,t1:t1,t2:t2,hh:hh};}
-function impSdf(P,p){
- const q=sub3(p,P.c);
- if(P.shape==='sphere')return Math.hypot(q[0],q[1],q[2])-P.sz;
- const h=dot3(q,P.n);
- if(P.shape==='cyl'){
-  const rv=[q[0]-P.n[0]*h,q[1]-P.n[1]*h,q[2]-P.n[2]*h];
-  const r=Math.hypot(rv[0],rv[1],rv[2]);
-  return Math.max(r-P.sz,Math.abs(h)-P.hh);}
- const a=dot3(q,P.t1),b=dot3(q,P.t2);
- return Math.max(Math.abs(a)-P.sz,Math.abs(b)-P.sz,Math.abs(h)-P.hh);}
-function impProject(P,p){
- const q=sub3(p,P.c);
- if(P.shape==='sphere'){const l=Math.hypot(q[0],q[1],q[2])||1e-9;
-  return [P.c[0]+q[0]/l*P.sz,P.c[1]+q[1]/l*P.sz,P.c[2]+q[2]/l*P.sz];}
- const h=dot3(q,P.n);
- if(P.shape==='cyl'){
-  const rv=[q[0]-P.n[0]*h,q[1]-P.n[1]*h,q[2]-P.n[2]*h];
-  const r=Math.hypot(rv[0],rv[1],rv[2])||1e-9;
-  if(P.sz-r<P.hh-Math.abs(h)){
-   return [P.c[0]+rv[0]/r*P.sz+P.n[0]*h,P.c[1]+rv[1]/r*P.sz+P.n[1]*h,P.c[2]+rv[2]/r*P.sz+P.n[2]*h];}
-  const s=h>=0?1:-1;
-  return [p[0]+P.n[0]*(P.hh-Math.abs(h))*s,p[1]+P.n[1]*(P.hh-Math.abs(h))*s,p[2]+P.n[2]*(P.hh-Math.abs(h))*s];}
- const a=dot3(q,P.t1),b=dot3(q,P.t2);
- const da=P.sz-Math.abs(a),db=P.sz-Math.abs(b),dh=P.hh-Math.abs(h);
- if(da<=db&&da<=dh){const s=a>=0?1:-1;
-  return [p[0]+P.t1[0]*da*s,p[1]+P.t1[1]*da*s,p[2]+P.t1[2]*da*s];}
- if(db<=dh){const s=b>=0?1:-1;
-  return [p[0]+P.t2[0]*db*s,p[1]+P.t2[1]*db*s,p[2]+P.t2[2]*db*s];}
- const s=h>=0?1:-1;
- return [p[0]+P.n[0]*dh*s,p[1]+P.n[1]*dh*s,p[2]+P.n[2]*dh*s];}
 // rozdeleni oznacenych hran (bez prasklin, T-spoje resene 1/2/3-split)
 function splitEdges(marks){
   const mid={};
@@ -1055,39 +1030,141 @@ function simplifySel(){
   nf.push({v:v2,uv:f.uv,m:f.m});}
  faces=nf;
  selF.clear();selV.clear();buildAdj();rebuild();drawTex();}
-function closestOnTri(p,a,b,c){
- // nejblizsi bod na trojuhelniku (Ericson)
- const ab=sub3(b,a),ac=sub3(c,a),ap=sub3(p,a);
- const d1=dot3(ab,ap),d2=dot3(ac,ap);
- if(d1<=0&&d2<=0)return a;
- const bp=sub3(p,b),d3=dot3(ab,bp),d4=dot3(ac,bp);
- if(d3>=0&&d4<=d3)return b;
- const vc=d1*d4-d3*d2;
- if(vc<=0&&d1>=0&&d3<=0){const t=d1/(d1-d3);
-  return [a[0]+ab[0]*t,a[1]+ab[1]*t,a[2]+ab[2]*t];}
- const cp=sub3(p,c),d5=dot3(ab,cp),d6=dot3(ac,cp);
- if(d6>=0&&d5<=d6)return c;
- const vb=d5*d2-d1*d6;
- if(vb<=0&&d2>=0&&d6<=0){const t=d2/(d2-d6);
-  return [a[0]+ac[0]*t,a[1]+ac[1]*t,a[2]+ac[2]*t];}
- const va=d3*d6-d5*d4;
- if(va<=0&&(d4-d3)>=0&&(d5-d6)>=0){const t=(d4-d3)/((d4-d3)+(d5-d6));
-  return [b[0]+(c[0]-b[0])*t,b[1]+(c[1]-b[1])*t,b[2]+(c[2]-b[2])*t];}
- const den=1/(va+vb+vc),v=vb*den,w=vc*den;
- return [a[0]+ab[0]*v+ac[0]*w,a[1]+ab[1]*v+ac[1]*w,a[2]+ab[2]*v+ac[2]*w];}
+// ---- CSG (BSP) - presne booleovske operace ----
+const CSG_EPS=1e-6;
+function csgPlane(v){
+ const c=cross(sub3(v[1],v[0]),sub3(v[2],v[0]));
+ if(Math.hypot(c[0],c[1],c[2])<1e-12)return null;
+ const n=norm3(c);
+ return [n[0],n[1],n[2],dot3(n,v[0])];}
+function csgFlip(p){p.v.reverse();p.uv.reverse();p.pl=[-p.pl[0],-p.pl[1],-p.pl[2],-p.pl[3]];}
+function csgSplit(pl,p,coF,coB,F,B){
+ let type=0;const ts=[];
+ for(const v of p.v){const t=dot3(pl,v)-pl[3];ts.push(t);type|=t<-CSG_EPS?2:(t>CSG_EPS?1:0);}
+ if(type===0)(dot3(pl,p.pl)>0?coF:coB).push(p);
+ else if(type===1)F.push(p);
+ else if(type===2)B.push(p);
+ else{const f=[],b=[],fu=[],bu=[];
+  for(let i=0;i<p.v.length;i++){
+   const j=(i+1)%p.v.length,ti=ts[i],tj=ts[j],vi=p.v[i],vj=p.v[j],ui=p.uv[i],uj=p.uv[j];
+   if(ti>=-CSG_EPS){f.push(vi);fu.push(ui);}
+   if(ti<=CSG_EPS){b.push(vi);bu.push(ui);}
+   if((ti>CSG_EPS&&tj<-CSG_EPS)||(ti<-CSG_EPS&&tj>CSG_EPS)){
+    const t=ti/(ti-tj);
+    const v=[vi[0]+(vj[0]-vi[0])*t,vi[1]+(vj[1]-vi[1])*t,vi[2]+(vj[2]-vi[2])*t];
+    const u=[ui[0]+(uj[0]-ui[0])*t,ui[1]+(uj[1]-ui[1])*t];
+    f.push(v);fu.push(u);b.push([v[0],v[1],v[2]]);bu.push([u[0],u[1]]);}}
+  if(f.length>=3)F.push({v:f,uv:fu,m:p.m,pl:p.pl});
+  if(b.length>=3)B.push({v:b,uv:bu,m:p.m,pl:p.pl});}}
+function csgNode(){return {pl:null,f:null,b:null,po:[]};}
+function csgBuild(n,polys){
+ if(!polys.length)return;
+ if(!n.pl)n.pl=polys[0].pl.slice();
+ const F=[],B=[];
+ for(const p of polys)csgSplit(n.pl,p,n.po,n.po,F,B);
+ if(F.length){if(!n.f)n.f=csgNode();csgBuild(n.f,F);}
+ if(B.length){if(!n.b)n.b=csgNode();csgBuild(n.b,B);}}
+function csgInvert(n){
+ for(const p of n.po)csgFlip(p);
+ if(n.pl)n.pl=[-n.pl[0],-n.pl[1],-n.pl[2],-n.pl[3]];
+ if(n.f)csgInvert(n.f);
+ if(n.b)csgInvert(n.b);
+ const t=n.f;n.f=n.b;n.b=t;}
+function csgClipPolys(n,polys){
+ if(!n.pl)return polys.slice();
+ let F=[],B=[];
+ for(const p of polys)csgSplit(n.pl,p,F,B,F,B);
+ if(n.f)F=csgClipPolys(n.f,F);
+ B=n.b?csgClipPolys(n.b,B):[];   // bez zadniho podstromu = uvnitr telesa -> pryc
+ return F.concat(B);}
+function csgClipTo(a,b){
+ a.po=csgClipPolys(b,a.po);
+ if(a.f)csgClipTo(a.f,b);
+ if(a.b)csgClipTo(a.b,b);}
+function csgAll(n){
+ let r=n.po.slice();
+ if(n.f)r=r.concat(csgAll(n.f));
+ if(n.b)r=r.concat(csgAll(n.b));
+ return r;}
+function csgOp(pa,pb,op){
+ const A=csgNode(),B=csgNode();
+ csgBuild(A,pa);csgBuild(B,pb);
+ if(op==='sub')csgInvert(A);
+ csgClipTo(A,B);csgClipTo(B,A);
+ csgInvert(B);csgClipTo(B,A);csgInvert(B);
+ csgBuild(A,csgAll(B));
+ if(op==='sub')csgInvert(A);
+ return csgAll(A);}
+function facePoly(f){
+ const v=f.v.map(i=>[pts[i][0],pts[i][1],pts[i][2]]);
+ const pl=csgPlane(v);
+ return pl?{v:v,uv:f.uv.map(u=>[u[0],u[1]]),m:f.m,pl:pl}:null;}
+function polysToMesh(polys){
+ const P=[],F=[],map={};
+ const idx=v=>{const k=v[0].toFixed(6)+'_'+v[1].toFixed(6)+'_'+v[2].toFixed(6);
+  if(map[k]===undefined){P.push([v[0],v[1],v[2]]);map[k]=P.length-1;}
+  return map[k];};
+ for(const p of polys)for(let i=2;i<p.v.length;i++){
+  const a=idx(p.v[0]),b=idx(p.v[i-1]),c=idx(p.v[i]);
+  if(a===b||b===c||a===c)continue;
+  const n=cross(sub3(P[b],P[a]),sub3(P[c],P[a]));
+  if(Math.hypot(n[0],n[1],n[2])<1e-12)continue;
+  F.push({v:[a,b,c],uv:[[p.uv[0][0],p.uv[0][1]],[p.uv[i-1][0],p.uv[i-1][1]],[p.uv[i][0],p.uv[i][1]]],m:p.m});}
+ return {p:P,f:F};}
+function impToolPolys(P,mat){
+ const V=(a,b,h)=>[P.c[0]+P.t1[0]*a+P.t2[0]*b+P.n[0]*h,
+                   P.c[1]+P.t1[1]*a+P.t2[1]*b+P.n[1]*h,
+                   P.c[2]+P.t1[2]*a+P.t2[2]*b+P.n[2]*h];
+ const out=[];
+ const add=vs=>{const pl=csgPlane(vs);
+  if(pl)out.push({v:vs,uv:vs.map(()=>[0,0]),m:mat,pl:pl});};
+ if(P.shape==='box'){
+  const s=P.sz,h=P.hh;
+  const c=[[-s,-s,-h],[s,-s,-h],[s,s,-h],[-s,s,-h],
+           [-s,-s,h],[s,-s,h],[s,s,h],[-s,s,h]].map(q=>V(q[0],q[1],q[2]));
+  for(const [i,j,k,l] of [[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]])
+   add([c[i],c[j],c[k],c[l]]);}
+ else if(P.shape==='cyl'){
+  const N=24,s=P.sz,h=P.hh;
+  const ring=hh=>{const r=[];
+   for(let i=0;i<N;i++){const a=i/N*2*Math.PI;r.push(V(Math.cos(a)*s,Math.sin(a)*s,hh));}
+   return r;};
+  const lo=ring(-h),hi=ring(h);
+  for(let i=0;i<N;i++){const j=(i+1)%N;add([lo[i],lo[j],hi[j],hi[i]]);}
+  add(hi.slice());
+  add(lo.slice().reverse());}
+ else{
+  const LA=12,LO=20,s=P.sz;
+  const pt=(li,lo)=>{const th=-Math.PI/2+li/LA*Math.PI,ph=lo/LO*2*Math.PI;
+   return V(Math.cos(th)*Math.cos(ph)*s,Math.cos(th)*Math.sin(ph)*s,Math.sin(th)*s);};
+  for(let li=0;li<LA;li++)for(let lo=0;lo<LO;lo++){
+   const p00=pt(li,lo),p10=pt(li,lo+1),p11=pt(li+1,lo+1),p01=pt(li+1,lo);
+   if(li===0)add([p00,p11,p01]);
+   else if(li===LA-1)add([p00,p10,p11]);
+   else add([p00,p10,p11,p01]);}}
+ return out;}
+function applyPolys(out){
+ const r=polysToMesh(out);
+ pts=r.p;faces=r.f;
+ buildAdj();selF.clear();selV.clear();selEdge=null;rebuild();drawTex();}
 function imprint(hit){
  const P=impParams(hit);
+ const op=document.getElementById('impOp').value;
  snap();
- const minLen=Math.max(0.002,P.sz/6);
- const margin=P.sz*0.25;
- // test trojuhelnik vs. tvar: nejblizsi bod TROJUHELNIKU ke stredu tvaru
- // (funguje i kdyz zadny vrchol neni blizko - napr. obri stena kvadru)
- refine(f=>{
-  const cp=closestOnTri(P.c,pts[f.v[0]],pts[f.v[1]],pts[f.v[2]]);
-  return impSdf(P,cp)<margin;},minLen,7);
- for(let vi=0;vi<pts.length;vi++){
-  if(impSdf(P,pts[vi])<0)pts[vi]=impProject(P,pts[vi]);}
- buildAdj();selF.clear();selV.clear();rebuild();}
+ const out=csgOp(faces.map(facePoly).filter(Boolean),impToolPolys(P,activeMat),op);
+ if(!out.length){undoStack.pop();alert('CSG nevrátilo žádné plochy.');return;}
+ applyPolys(out);}
+function joinSel(){
+ if(!selF.size){alert('Nejdřív vyber kus (Ctrl+klik = ostrov, dvojklik = celý kus).');return;}
+ if(selF.size===faces.length){alert('Je vybraná celá síť, není co s čím sloučit.');return;}
+ snap();
+ const sel=[],rest=[];
+ faces.forEach((f,fi)=>{const p=facePoly(f);
+  if(p)(selF.has(fi)?sel:rest).push(p);});
+ const out=csgOp(rest,sel,'uni');
+ if(!out.length){undoStack.pop();alert('CSG nevrátilo žádné plochy.');return;}
+ applyPolys(out);}
+document.getElementById('meshJoin').onclick=joinSel;
 
 // ---- REZ (nacrt polygonu + vytlaceni) ----
 function polyDist(p2){ // vzdalenost od hranice polygonu + znamenko (uvnitr <0)

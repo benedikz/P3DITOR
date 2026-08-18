@@ -21,7 +21,8 @@ py mlod_edit.py bakenew <edited.json> <out.p3d> [hmotnost_kg]
 ## Editor (HTML)
 
 Sochání (táhnout/vytáhnout/zatlačit/uhladit), CAD operace (extrude, zkosení/zaoblení
-hrany, řez náčrtem, vtisk koule/válce/kvádru, zjemnit/zjednodušit síť), výběry (plocha/hrana/celek)
+hrany, řez náčrtem, CSG vtisk/sloučení koule/válce/kvádru a spojení prolnutých kusů,
+zjemnit/zjednodušit síť), výběry (plocha/hrana/celek)
 s 3D gizmem a snapem ke mřížce, panel Rozměry (U) s jednotkami mm/cm/m,
 elementární tvary (kvádr, válec, koule, deska, kužel, jehlan, klín, trubka,
 šestihran), více materiálů = DayZ selekce (hiddenSelections), maskový výběr
