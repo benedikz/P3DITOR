@@ -59,9 +59,27 @@ P3D souřadnice ukládá) a rozpočet z těchto posunů dává limit pro kontrol
 objemu a plochy. Průchody se opakují, dokud přinášejí víc než 1 %.
 
 ```
-py tools/planar_remesh.py vstup.json vystup.json
+py tools/snap_planes.py vstup.json snap.json --snap=1e-6   # volitelný předkrok
+py tools/planar_remesh.py snap.json vystup.json [--simplify=1e-6]
 py tools/test_planar_remesh.py          # triangulátor + kostka 8x8 -> 12 tri
 ```
+
+**`--simplify` = o kolik se smí posunout obrys**, když se maže nadbytečný vrchol.
+Zvyšovat se dá bezpečně, protože geometrii jen *posouvá*, nikdy nemaže: každý
+posun se měří proti tětivě včetně všech dřív pohlcených vrcholů (aby dlouhý
+řetěz neujel) a vrchol zmizí jen se souhlasem všech záplat, takže síť zůstane
+uzavřená. `SLIVER_H` k tomu **není** připojený — jeho zvýšení facety maže, a to
+je jiná operace se slabší zárukou (viz níže).
+
+### `tools/snap_planes.py` — přitáhnout plochy, co CSG nechalo o vlásek mimo
+
+Booleovský řez posadí rovinu zlomek mikronu vedle stěny, se kterou měla být
+zarovno, a ty dvě se pak nikdy nesloučí — jsou to opravdu různé roviny. Tenhle
+krok posune *vrcholy* na jednu rovinu: jedna rovina = průmět na ni, dvě = na
+jejich průsečnici, tři = do společného bodu. Vrchol, jehož roviny si odporují
+nebo by musel cestovat dál než `--snap`, zůstane — a pak se ty plochy prostě
+nesloučí, což je bezpečný výsledek. Pojistka odmítne zapsat, pokud by se
+převrátila facета silnější než `--snap`.
 
 Ty nanometrové tolerance **nejsou opatrný default, který by šel povolit** za
 větší úsporu — drží celou metodu. Uvolnění `PLANE_TOL` prohlásí za součást roviny

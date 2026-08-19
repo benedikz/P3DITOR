@@ -26,8 +26,23 @@ found rays missing by 5 cm. Merging surfaces CSG left a micron apart is worth
 doing, but it has to snap their vertices onto one plane first, so that the patch
 really is flat before it is retriangulated.
 
+`--simplify` raises COLL_TOL alone - how far a boundary may move when a redundant
+vertex is dropped - and that is safe, because it only ever moves geometry, never
+deletes it. Each drop stays within the tolerance of the chord it is absorbed into,
+checked against every vertex already absorbed there so a long chain cannot creep,
+and a vertex goes only when all patches touching it agree, so the mesh stays
+closed. At 1e-6 the cassette player goes from 21469 to 19712 triangles with all
+40000 rays still agreeing to 2.9e-6 m.
+
+SLIVER_H is deliberately *not* tied to it. Raising that deletes the triangles
+thinner than it - 3644 of them at a micron, which does take the mesh to 14803 -
+but a ray then hit 5 cm past where it used to, square-on at 57 degrees, because
+one of the deleted faces was a real 0.08 mm2 facet holding a cavity shut. Deleting
+is not the same kind of operation as moving, and it does not have the same
+guarantee.
+
 Usage:
-    py tools/planar_remesh.py in.json out.json
+    py tools/planar_remesh.py in.json out.json [--simplify=1e-6]
 """
 from __future__ import annotations
 
@@ -781,7 +796,11 @@ def remesh(pts_l, faces, log):
 
 
 def main():
+    global COLL_TOL
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    for a in sys.argv[1:]:
+        if a.startswith("--simplify="):
+            COLL_TOL = float(a.split("=", 1)[1])
     if len(args) < 2:
         print(__doc__)
         return 2
