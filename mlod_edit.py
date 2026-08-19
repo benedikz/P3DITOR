@@ -351,6 +351,8 @@ HTML = r"""<!DOCTYPE html>
   <input type="range" id="impW" min="1" max="120" value="20">
   <input type="range" id="impH" min="1" max="120" value="20">
   <input type="range" id="impD" min="1" max="120" value="8">
+  <div class="lbl">Detail (polygonů) <span class="val" id="impNV">24</span></div>
+  <input type="range" id="impN" min="8" max="48" step="4" value="24">
  </div>
  <div class="sec" id="cutCtl" style="display:none">
   <div class="lbl">Řez &middot; klikej body obrysu na plochu</div>
@@ -966,6 +968,7 @@ function impParams(hit){
  const hn=(n1-n0)/2;
  const c=[hit.p[0]+n[0]*(n0+hn),hit.p[1]+n[1]*(n0+hn),hit.p[2]+n[2]*(n0+hn)];
  return {shape:document.getElementById('impShape').value,
+         seg:+document.getElementById('impN').value||24,
          c:c,n:n,t1:t1,t2:t2,hw:w/2,hv:v/2,hn:hn};}
 // rozdeleni oznacenych hran (bez prasklin, T-spoje resene 1/2/3-split)
 function splitEdges(marks){
@@ -1162,7 +1165,7 @@ function impToolPolys(P,mat){
   for(const [i,j,k,l] of [[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]])
    add([c[i],c[j],c[k],c[l]]);}
  else if(P.shape==='cyl'){
-  const N=24,h=P.hn;
+  const N=Math.max(6,Math.round(P.seg||24)),h=P.hn;
   const ring=hh=>{const r=[];
    for(let i=0;i<N;i++){const a=i/N*2*Math.PI;r.push(V(Math.cos(a)*P.hw,Math.sin(a)*P.hv,hh));}
    return r;};
@@ -1171,7 +1174,7 @@ function impToolPolys(P,mat){
   add(hi.slice());
   add(lo.slice().reverse());}
  else{
-  const LA=12,LO=20;
+  const LO=Math.max(6,Math.round(P.seg||24)),LA=Math.max(4,Math.round(LO/2));
   const pt=(li,lo)=>{const th=-Math.PI/2+li/LA*Math.PI,ph=lo/LO*2*Math.PI;
    return V(Math.cos(th)*Math.cos(ph)*P.hw,Math.cos(th)*Math.sin(ph)*P.hv,Math.sin(th)*P.hn);};
   for(let li=0;li<LA;li++)for(let lo=0;lo<LO;lo++){
@@ -1180,9 +1183,126 @@ function impToolPolys(P,mat){
    else if(li===LA-1)add([p00,p10,p11]);
    else add([p00,p10,p11,p01]);}}
  return out;}
+// ---- uklid koplanarnich trisek (stejny algoritmus jako tools/optimize_json.py) ----
+function earClip2D(ring){
+ const idx=[...Array(ring.length).keys()],out=[];
+ let guard=0;
+ while(idx.length>3&&guard++<10000){
+  let clipped=false;
+  for(let k=0;k<idx.length;k++){
+   const i0=idx[(k+idx.length-1)%idx.length],i1=idx[k],i2=idx[(k+1)%idx.length];
+   const ax=ring[i0][0],ay=ring[i0][1],bx=ring[i1][0],by=ring[i1][1],cx=ring[i2][0],cy=ring[i2][1];
+   if((bx-ax)*(cy-ay)-(by-ay)*(cx-ax)<=1e-16)continue;
+   let ok=true;
+   for(const j of idx){
+    if(j===i0||j===i1||j===i2)continue;
+    const px=ring[j][0],py=ring[j][1];
+    if((bx-ax)*(py-ay)-(by-ay)*(px-ax)>=-1e-16&&
+       (cx-bx)*(py-by)-(cy-by)*(px-bx)>=-1e-16&&
+       (ax-cx)*(py-cy)-(ay-cy)*(px-cx)>=-1e-16){ok=false;break;}}
+   if(ok){out.push([i0,i1,i2]);idx.splice(k,1);clipped=true;break;}}
+  if(!clipped)return null;}
+ if(idx.length===3)out.push([idx[0],idx[1],idx[2]]);
+ return out;}
+function cleanCoplanarMesh(P,F){
+ const planeOf=f=>{const a=P[f.v[0]],b=P[f.v[1]],c=P[f.v[2]];
+  const cr=cross(sub3(b,a),sub3(c,a)),l=Math.hypot(cr[0],cr[1],cr[2]);
+  if(l<2e-12)return null;
+  const n=[cr[0]/l,cr[1]/l,cr[2]/l];
+  return {n:n,d:dot3(n,a),area:l/2};};
+ F=F.filter(f=>planeOf(f));
+ let passes=0,changed=true;
+ while(changed&&passes<40){
+  passes++;changed=false;
+  const planes=F.map(planeOf);
+  const byEdge={};
+  F.forEach((f,fi)=>{for(let k=0;k<3;k++){
+   const a=f.v[k],b=f.v[(k+1)%3],key=a<b?a+'_'+b:b+'_'+a;
+   (byEdge[key]=byEdge[key]||[]).push(fi);}});
+  const uvAt=F.map(f=>{const m={};for(let k=0;k<3;k++)m[f.v[k]]=f.uv[k];return m;});
+  const compat=(fi,fj)=>{
+   const pi=planes[fi],pj=planes[fj];
+   if(!pi||!pj||F[fi].m!==F[fj].m)return false;
+   if(1-dot3(pi.n,pj.n)>1e-7||Math.abs(pi.d-pj.d)>2e-7)return false;
+   for(const v in uvAt[fi]){const u=uvAt[fi][v],o=uvAt[fj][v];
+    if(o&&(Math.abs(u[0]-o[0])>2e-5||Math.abs(u[1]-o[1])>2e-5))return false;}
+   return true;};
+  const region=new Array(F.length).fill(-1);
+  let rid=0;
+  for(let seed=0;seed<F.length;seed++){
+   if(region[seed]!==-1)continue;
+   region[seed]=rid;
+   const stack=[seed];
+   while(stack.length){const fi=stack.pop(),f=F[fi];
+    for(let k=0;k<3;k++){const a=f.v[k],b=f.v[(k+1)%3];
+     for(const fj of byEdge[a<b?a+'_'+b:b+'_'+a])
+      if(region[fj]===-1&&compat(fi,fj)){region[fj]=rid;stack.push(fj);}}}
+   rid++;}
+  const incident={};
+  F.forEach((f,fi)=>{for(const v of f.v)(incident[v]=incident[v]||[]).push(fi);});
+  const dead=new Set(),added=[],locked=new Set();
+  for(const vs in incident){
+   const v=+vs,fis=incident[vs];
+   if(fis.some(fi=>dead.has(fi)||!planes[fi]))continue;
+   const r0=region[fis[0]];
+   if(fis.some(fi=>region[fi]!==r0))continue;   // hranicni vrchol - nedotykat
+   const nxt={},uvring={};
+   let ok=true;
+   for(const fi of fis){const f=F[fi],k=f.v.indexOf(v);
+    const a=f.v[(k+1)%3],b=f.v[(k+2)%3];
+    if(nxt[a]!==undefined){ok=false;break;}
+    nxt[a]=b;uvring[a]=f.uv[(k+1)%3];uvring[b]=f.uv[(k+2)%3];}
+   if(!ok||Object.keys(nxt).length!==fis.length)continue;
+   const start=+Object.keys(nxt)[0],ring=[start];
+   for(;;){const cur=nxt[ring[ring.length-1]];
+    if(cur===undefined||locked.has(cur)){ok=false;break;}
+    if(cur===start)break;
+    if(ring.includes(cur)){ok=false;break;}
+    ring.push(cur);}
+   if(!ok||ring.length!==fis.length||ring.length<3)continue;
+   // geometrii smi zmenit jen dokonale rovinny vejir (2 nm)
+   let big=fis[0];
+   for(const fi of fis)if(planes[fi].area>planes[big].area)big=fi;
+   const n=planes[big].n,dpl=planes[big].d;
+   if(Math.abs(dot3(n,P[v])-dpl)>2e-9)continue;
+   if(ring.some(rv=>Math.abs(dot3(n,P[rv])-dpl)>2e-9))continue;
+   const e1=norm3(cross(n,Math.abs(n[1])<0.9?[0,1,0]:[1,0,0])),e2=cross(n,e1);
+   const tris=earClip2D(ring.map(rv=>[dot3(P[rv],e1),dot3(P[rv],e2)]));
+   if(!tris||tris.length!==ring.length-2)continue;
+   for(const [i0,i1,i2] of tris)
+    added.push({v:[ring[i0],ring[i1],ring[i2]],
+     uv:[uvring[ring[i0]],uvring[ring[i1]],uvring[ring[i2]]],m:F[fis[0]].m});
+   for(const fi of fis)dead.add(fi);
+   locked.add(v);
+   for(const rv of ring)locked.add(rv);
+   changed=true;}
+  if(changed)F=F.filter((_,fi)=>!dead.has(fi)).concat(added);}
+ const remap={},NP=[];
+ for(const f of F)f.v=f.v.map(i=>{
+  if(remap[i]===undefined){remap[i]=NP.length;NP.push(P[i]);}
+  return remap[i];});
+ return {p:NP,f:F};}
+function meshVolumeArea(P,F){
+ let v=0,a=0;
+ for(const f of F){const p0=P[f.v[0]],p1=P[f.v[1]],p2=P[f.v[2]];
+  const cr=cross(sub3(p1,p0),sub3(p2,p0));
+  a+=Math.hypot(cr[0],cr[1],cr[2])/2;
+  v+=dot3(p0,cross(p1,p2))/6;}
+ return [v,a];}
+function cleanCoplanar(){
+ const [v0,a0]=meshVolumeArea(pts,faces);
+ const r=cleanCoplanarMesh(pts.map(p=>[...p]),
+  faces.map(f=>({v:[...f.v],uv:f.uv.map(u=>[u[0],u[1]]),m:f.m})));
+ if(!r||!r.f.length)return;
+ const [v1,a1]=meshVolumeArea(r.p,r.f);
+ // stejna brana jako tools/optimize_json.py: pod kvantizaci float32 v bake
+ if(Math.abs(v1-v0)/Math.max(Math.abs(v0),1e-12)>2e-8||
+    Math.abs(a1-a0)/Math.max(a0,1e-12)>2e-8)return;
+ pts=r.p;faces=r.f;}
 function applyPolys(out){
  const r=polysToMesh(out);
  pts=r.p;faces=r.f;
+ cleanCoplanar();
  buildAdj();selF.clear();selV.clear();selEdge=null;rebuild();drawTex();}
 function imprint(hit){
  const P=impParams(hit);
@@ -1498,7 +1618,7 @@ document.getElementById('rad').oninput=function(){radius=this.value/1000;
  document.getElementById('radV').textContent=this.value;render();};
 document.getElementById('str').oninput=function(){strength=this.value/100;
  document.getElementById('strV').textContent=this.value;};
-for(const [sl,lb] of [['impW','impWV'],['impH','impHV'],['impD','impDV']])
+for(const [sl,lb] of [['impW','impWV'],['impH','impHV'],['impD','impDV'],['impN','impNV']])
  document.getElementById(sl).oninput=function(){
   document.getElementById(lb).textContent=this.value;render();};
 document.getElementById('cutDp').oninput=function(){
@@ -1815,7 +1935,7 @@ const mctx=mcv.getContext('2d');
 const ocv=document.createElement('canvas');ocv.width=512;ocv.height=512;
 const octx=ocv.getContext('2d');
 let tz={s:TS/1024,ox:0,oy:0};
-let texRect=null, texOrient=0, texMirror=false, texMode='add';
+let texRect=null, texOrient=0, texMirror=false, texMode='add', tEdgeHover=null;
 let tdrag=null, tpreview=null;
 function am(){return materials[activeMat];}
 function texW(){return am().img?am().img.naturalWidth:1024;}
@@ -1856,7 +1976,28 @@ function drawTex(){
  if(texRect){
   const a=uv2cv(texRect[0],texRect[1]),b=uv2cv(texRect[2],texRect[3]);
   tctx.strokeStyle='#40ff70';tctx.lineWidth=2;
-  tctx.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);}}
+  tctx.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);
+  if(tEdgeHover){
+   const mid={L:[a[0],(a[1]+b[1])/2],R:[b[0],(a[1]+b[1])/2],
+              T:[(a[0]+b[0])/2,a[1]],B:[(a[0]+b[0])/2,b[1]]}[tEdgeHover];
+   const dir={L:[1,0],R:[1,0],T:[0,1],B:[0,1]}[tEdgeHover];
+   tctx.strokeStyle='#30d060';tctx.fillStyle='#30d060';tctx.lineWidth=2;
+   for(const s of [1,-1]){
+    tctx.beginPath();tctx.moveTo(mid[0],mid[1]);
+    tctx.lineTo(mid[0]+dir[0]*13*s,mid[1]+dir[1]*13*s);tctx.stroke();
+    tctx.beginPath();
+    tctx.moveTo(mid[0]+dir[0]*20*s,mid[1]+dir[1]*20*s);
+    tctx.lineTo(mid[0]+dir[0]*12*s-dir[1]*5,mid[1]+dir[1]*12*s-dir[0]*5);
+    tctx.lineTo(mid[0]+dir[0]*12*s+dir[1]*5,mid[1]+dir[1]*12*s+dir[0]*5);
+    tctx.closePath();tctx.fill();}}}}
+function texEdgeAt(mx,my){
+ if(!texRect)return null;
+ const a=uv2cv(texRect[0],texRect[1]),b=uv2cv(texRect[2],texRect[3]),tol=8;
+ const inY=my>a[1]-tol&&my<b[1]+tol,inX=mx>a[0]-tol&&mx<b[0]+tol;
+ const c=[['L',Math.abs(mx-a[0]),inY],['R',Math.abs(mx-b[0]),inY],
+          ['T',Math.abs(my-a[1]),inX],['B',Math.abs(my-b[1]),inX]]
+  .filter(x=>x[2]&&x[1]<tol).sort((x,y)=>x[1]-y[1]);
+ return c.length?c[0][0]:null;}
 function computeMaskRect(){
  const d=mctx.getImageData(0,0,512,512).data;
  let x0=513,x1=-1,y0=513,y1=-1;
@@ -1872,16 +2013,38 @@ tcv.addEventListener('wheel',e=>{
  drawTex();e.preventDefault();},{passive:false});
 tcv.addEventListener('mousedown',e=>{
  const r=tcv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
- if(e.button===0){const uv=cv2uv(mx,my);tdrag={mode:'rect',u0:uv[0],v0:uv[1]};
+ if(e.button===0){
+  const edge=texEdgeAt(mx,my);
+  if(edge){tdrag={mode:'edge',edge:edge};e.preventDefault();e.stopPropagation();return;}
+  const uv=cv2uv(mx,my);tdrag={mode:'rect',u0:uv[0],v0:uv[1]};
   tpreview=[uv[0],uv[1],uv[0],uv[1]];drawTex();}
  else tdrag={mode:'pan',x:mx,y:my};
  e.preventDefault();e.stopPropagation();});
+tcv.addEventListener('mousemove',e=>{
+ if(tdrag)return;
+ const r=tcv.getBoundingClientRect();
+ const h=texEdgeAt(e.clientX-r.left,e.clientY-r.top);
+ if(h!==tEdgeHover){tEdgeHover=h;drawTex();}
+ tcv.style.cursor=h?((h==='L'||h==='R')?'ew-resize':'ns-resize'):'crosshair';});
+tcv.addEventListener('mouseleave',()=>{
+ if(tEdgeHover&&!tdrag){tEdgeHover=null;drawTex();}});
 addEventListener('mousemove',e=>{
  if(!tdrag)return;
  const r=tcv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
  if(tdrag.mode==='rect'){const uv=cv2uv(mx,my);
   tpreview=[Math.min(tdrag.u0,uv[0]),Math.min(tdrag.v0,uv[1]),
             Math.max(tdrag.u0,uv[0]),Math.max(tdrag.v0,uv[1])];}
+ else if(tdrag.mode==='edge'){
+  const uv=cv2uv(mx,my).map(x=>Math.min(1,Math.max(0,x)));
+  const R2=texRect.slice();
+  if(tdrag.edge==='L')R2[0]=Math.min(uv[0],R2[2]-0.002);
+  else if(tdrag.edge==='R')R2[2]=Math.max(uv[0],R2[0]+0.002);
+  else if(tdrag.edge==='T')R2[1]=Math.min(uv[1],R2[3]-0.002);
+  else R2[3]=Math.max(uv[1],R2[1]+0.002);
+  texRect=R2;
+  mctx.clearRect(0,0,512,512);
+  mctx.fillStyle='#fff';
+  mctx.fillRect(R2[0]*512,R2[1]*512,(R2[2]-R2[0])*512,(R2[3]-R2[1])*512);}
  else{tz.ox+=mx-tdrag.x;tz.oy+=my-tdrag.y;tdrag.x=mx;tdrag.y=my;}
  drawTex();});
 addEventListener('mouseup',()=>{
