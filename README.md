@@ -105,6 +105,55 @@ eroduje, vlásečnice zmizí, skutečná plošná změna přežije.
 py tools/verify_json.py a.json b.json textures/cassette_player_co.png --out=diff.png
 ```
 
+### `tools/engrave.py` — gravírování do normálové mapy (**`flatten` nefunguje**)
+
+Drobné popisky vyryté milimetr do panelů stály na kazeťáku ~37 % trojúhelníků
+a pokrývaly 1,2 % povrchu. Barevný atlas ta písmena už kreslí, takže geometrie
+zdvojovala; nesla jen hloubku — a `_nohq` byla úplně nevyužitá (přesně
+128,128,255), takže hloubka měla kam jít zdarma.
+
+```
+py tools/engrave.py find    model.json
+py tools/engrave.py bake    model.json nohq_in.png nohq_out.png [--flip-green]
+py tools/engrave.py flatten model.json out.json    # pak pusť planar_remesh
+```
+
+**Pozor: `flatten` neprojde `verify_json` a nesmí se použít.** Tři pokusy, tři
+selhání: klasifikace po vrcholech nezaručí, že placatí *uzavřený* výřez, takže
+trhá povrch (bez limitu velikosti 1166 rozporů paprsků a 17241 plošných pixelů,
+s limitem 6 mm ještě 122 a 3590). `find` a `bake` použitelné jsou — bake jen čte
+hloubky. Korektní cesta by byla po dírách (smazat uzavřený výřez, obrubu
+zatriangulovat), ta ale potřebuje sledování smyček nosných ploch, což na téhle
+síti padalo u většiny rovin.
+
+Zapékat se musí **první** — zplacatění tu geometrii zničí.
+
+Klasifikace je **po vrcholech, ne po prvcích**: hledat výřezy jako spojité
+ostrůvky na téhle síti nefunguje, protože písmena vyrytá do dvou panelů 2 mm od
+sebe splynou v jeden ostrůvek přes schod mezi nimi, a ten ostrůvek není výřezem
+ani jedné roviny. Každý vrchol se místo toho ptá, za kterou nosnou plochou leží
+nejblíž; vrcholy patřící nosné ploše nebo dotýkající se facety na jiné vypadnou.
+Tím zůstanou schody i všechny skutečné otvory. „Nosná" plocha se přitom pozná
+podle největšího *spojitého* kusu, ne podle součtu — dna čtyřiceti písmen leží
+v jedné rovině a dohromady mají větší plochu než panel.
+
+Zplacatění pak vrcholy jen posune na jejich rovinu: dna splynou s panelem, kolmé
+stěny se srazí na nulu a remesh je zahodí. Nic se nemaže, takže se síť nemůže
+rozpadnout. Zkosené stěny se nesrazí — vyplní prstenec mezi obrubou a dnem — a
+polovina jich vyjde obráceně, proto se jim srovná orientace podle panelu.
+
+**Co odsud ověřit nejde:** jestli Arma čte tangentové Y nahoru nebo dolů. Na tom
+záleží, jestli se gravírování jeví zapuštěné nebo vystouplé, a je to padesát na
+padesát, dokud se na to někdo nepodívá ve hře. Proto `--flip-green`.
+
+### `tools/verify_nohq.py` — stíná zapečená mapa jako geometrie?
+
+`verify_json` na to nestačí: porovnává albedo, a zplacatělé gravírování má přesně
+to albedo, co mělo — o tom zapékání je. Tohle vykreslí oba modely **osvětlené**,
+originál s geometrickými normálami a zplacatělý s normálami ohnutými podle nohq.
+Srovnání je záměrně volné: normálová mapa skutečný výřez pod ostrým úhlem
+nenapodobí (žádná paralaxa, žádné zaclonění).
+
 ### `tools/optimize_json.py` — starší, opatrnější úklid po CSG
 
 Maže vrcholy jeden po druhém uvnitř dokonale rovinné oblasti se shodným UV.
