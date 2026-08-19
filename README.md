@@ -38,25 +38,70 @@ UV z atlasu, import/export .json, podlahová mřížka 1 cm.
 - Visual LOD je oboustranný (interior shell) — řeší průhlednost pod úhlem
   u runtime-MLOD; geometry LOD jednostranný.
 
-## `tools/optimize_json.py` — úklid po CSG
+## Optimalizace sítě
 
-Bezztrátově sloučí koplanární třísky, které po sobě nechává booleovský vtisk
-(BSP dělí trojúhelníky podél řezných rovin). Maže jen vrcholy uvnitř dokonale
-rovinné oblasti (2 nm tolerance) se shodným UV mapováním; hranice dutin, zkosení
-a silueta zůstávají netknuté. Odmítne zapsat výstup, pokud by se objem nebo
-povrch změnily o víc než 1e-9 relativně.
+### `tools/planar_remesh.py` — rovné plochy na minimum trojúhelníků
+
+Rozdělí síť na maximální **rovinné záplaty** (stejná rovina, materiál,
+orientace, a UV jako jediná afinní funkce polohy — pak je jakákoli triangulace
+pixelově totožná), z každé nechá jen obrysové smyčky včetně děr, a
+natrianguluje je od nuly. Rozsekaná čtvercová stěna skončí na dvou
+trojúhelnících bez ohledu na to, jak jemně ji CSG rozdrobilo.
+
+Nevznikají nové vrcholy: výstupní trojúhelníky používají původní souřadnice a
+původní UV. Souřadnice se kvantizují na nanometry, takže orientace, kolinearita
+i plocha jsou **celočíselné a přesné** — každá záplata musí doložit, že nová
+triangulace pokrývá stejnou plochu a reprodukuje stejné obrysové hrany, jinak
+zůstane tak, jak byla. Vrchol dělící rovnou hranu zmizí jen tehdy, když se na
+tom shodnou *všechny* záplaty, které se ho dotýkají — proto se nemůže otevřít
+spára. Posun je omezen na 1 nm proti tětivě (pod kvantizací float32, ve kterém
+P3D souřadnice ukládá) a rozpočet z těchto posunů dává limit pro kontrolu
+objemu a plochy. Průchody se opakují, dokud přinášejí víc než 1 %.
 
 ```
-py tools/optimize_json.py vstup.json vystup.json
+py tools/planar_remesh.py vstup.json vystup.json
+py tools/test_planar_remesh.py          # triangulátor + kostka 8x8 -> 12 tri
 ```
+
+Ty nanometrové tolerance **nejsou opatrný default, který by šel povolit** za
+větší úsporu — drží celou metodu. Uvolnění `PLANE_TOL` prohlásí za součást roviny
+i facety, které jsou od ní skutečně odkloněné; takové po promítnutí vyjde nulová
+plocha a zahodí se jako tříska, čímž vznikne skutečná díra. Naměřeno: při
+`PLANE_TOL` 1,5 µm spadla síť z 21 919 na 14 607 trojúhelníků a `verify_json`
+našel paprsky mimo o **5 cm**. Slučovat plochy, které CSG nechalo o mikron mimo
+rovinu, se vyplatí, ale musí se jim nejdřív přitáhnout vrcholy na jednu rovinu.
+
+Když se rovinné plochy sloučit nedají, je to skoro vždy proto, že obrys má
+skutečné rohy — u kazeťáku 12 520 z 13 120. Pak už polygony nežerou triangulace,
+ale sama geometrie detailu (drážky mřížky, segmenty knoflíků, plytké výřezy).
+
+### `tools/verify_json.py` — nezávislé ověření, že se nic nezměnilo
+
+Nevěří účetnictví optimalizátoru. Vystřelí 40 000 náhodných paprsků zvenku
+(první zásah musí být na stejné vzdálenosti) a vykreslí oba modely texturované
+se z-bufferem z osmi směrů. Jednopixelový dither na hranách je při jiné
+triangulaci nevyhnutelný, takže verdikt padá na *tvaru* rozdílů: maska se
+eroduje, vlásečnice zmizí, skutečná plošná změna přežije.
+
+```
+py tools/verify_json.py a.json b.json textures/cassette_player_co.png --out=diff.png
+```
+
+### `tools/optimize_json.py` — starší, opatrnější úklid po CSG
+
+Maže vrcholy jeden po druhém uvnitř dokonale rovinné oblasti se shodným UV.
+U CSG sítě se zastaví na každé T-junction, kterých je tam plno, takže celé
+stěny nechá na stovkách trojúhelníků — `planar_remesh.py` ho nahrazuje.
 
 ---
 
 ## Adresáře
 
-- `tools/` — pomocné skripty: parametrický generátor kazeťáku
-  (`make_cassette_p3d.py`), náhledový renderer (`render_mlod.py`, `preview.py`),
-  analýza atlasu s detekcí prvků (`analyze_atlas.py`, `crop_grid.py`)
+- `tools/` — optimalizace a ověření (`planar_remesh.py`, `verify_json.py`,
+  `strip_hidden.py`, `optimize_json.py`, `test_planar_remesh.py`), parametrický
+  generátor kazeťáku (`make_cassette_p3d.py`), náhledový renderer
+  (`render_mlod.py`, `preview.py`), analýza atlasu s detekcí prvků
+  (`analyze_atlas.py`, `crop_grid.py`)
 - `textures/` — textury kazeťáku (co/nohq/smdi PNG + rvmat)
 - `models/` — RPL_CassettePlayer.p3d (aktuální model)
 - `editor/` — vygenerovaný kazetak_editor.html (regenerovatelný exportem)
