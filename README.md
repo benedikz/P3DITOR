@@ -38,6 +38,20 @@ UV z atlasu, import/export .json, podlahová mřížka 1 cm.
 - Visual LOD je oboustranný (interior shell) — řeší průhlednost pod úhlem
   u runtime-MLOD; geometry LOD jednostranný.
 
+## `tools/optimize_json.py` — úklid po CSG
+
+Bezztrátově sloučí koplanární třísky, které po sobě nechává booleovský vtisk
+(BSP dělí trojúhelníky podél řezných rovin). Maže jen vrcholy uvnitř dokonale
+rovinné oblasti (2 nm tolerance) se shodným UV mapováním; hranice dutin, zkosení
+a silueta zůstávají netknuté. Odmítne zapsat výstup, pokud by se objem nebo
+povrch změnily o víc než 1e-9 relativně.
+
+```
+py tools/optimize_json.py vstup.json vystup.json
+```
+
+---
+
 ## Adresáře
 
 - `tools/` — pomocné skripty: parametrický generátor kazeťáku
