@@ -29,6 +29,10 @@ elementární tvary (kvádr, válec, koule, deska, kužel, jehlan, klín, trubka
 UV z atlasu, import/export .json, **přidání .p3d do scény**, **zrcadlení výběru
 a symetrie při sochání**, podlahová mřížka 1 cm.
 
+**Start je prázdná plocha.** Materiály a textura se z exportu načtou, mesh ne —
+vložený model je pořád v souboru, jen se na něj musí kliknout (`Vložený model`).
+Přiloží se do scény jako `Přidat .p3d`, tedy vybraný a připravený k posunutí.
+
 ### Zrcadlení
 
 `Zrcadlit výběr` zkopíruje vybrané facy přes rovinu danou osou a jednou

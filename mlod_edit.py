@@ -426,6 +426,7 @@ HTML = r"""<!DOCTYPE html>
   <div class="lbl">Soubor</div>
   <button id="save" class="primary">Uložit jako</button>
   <button id="load">Otevřít</button>
+  <button id="embed">Vložený model</button>
   <button id="imp3d">Přidat .p3d</button>
   <button id="undo">Zpět</button>
   <button id="wire">Drátovka</button>
@@ -476,8 +477,9 @@ HTML = r"""<!DOCTYPE html>
 <script>
 const MESH=__MESHJSON__;
 const MESH_NAME="__NAME__";
-let pts=MESH.pts, faces=MESH.faces;
-for(const f of faces)if(f.m===undefined)f.m=0;
+// Start je prazdna plocha - materialy a textura se nactou, mesh ne. Vlozeny
+// model je porad tady, jen se na nej musi kliknout ("Vložený model").
+let pts=[], faces=[];
 let materials=(MESH.materials||[{name:'zbytek',path:''}]).map(m=>({name:m.name,path:m.path,img:null,tex:null}));
 let activeMat=0;
 let tool='grab', radius=0.025, strength=0.5;
@@ -1552,6 +1554,17 @@ function addPrim(kind){
 function newScene(){
  if(!confirm('Smazat celý model a začít od nuly?'))return;
  snap();pts=[];faces=[];selF.clear();selV.clear();buildAdj();rebuild();drawTex();}
+function loadEmbedded(){
+ if(!MESH.pts||!MESH.pts.length){alert('V tomhle editoru není vložený žádný model.');return;}
+ snap();
+ const base=pts.length, f0=faces.length;
+ for(const p of MESH.pts)pts.push([p[0],p[1],p[2]]);
+ for(const f of MESH.faces)
+  faces.push({v:f.v.map(v=>base+v),uv:f.uv.map(t=>[t[0],t[1]]),m:f.m===undefined?0:f.m});
+ selF.clear();selV.clear();
+ for(let k=f0;k<faces.length;k++)selF.add(k);
+ buildAdj();rebuild();drawTex();}
+document.getElementById('embed').onclick=loadEmbedded;
 
 // ---- mys ----
 let drag=null;
