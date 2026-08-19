@@ -150,6 +150,17 @@
    <input type="number" id="bevS" value="3" min="1" max="12" step="1" style="width:44px;display:inline-block;padding:2px 6px"></div>
   <button id="meshBev">Zkosit / Zaoblit hranu</button>
   <button id="meshJoin">Sloučit výběr (CSG)</button>
+  <div class="lbl">Zrcadlení &middot; osa
+   <select id="mirAx" style="width:48px;display:inline-block;padding:2px 4px">
+    <option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select>
+   &middot; rovina
+   <select id="mirAt" style="width:104px;display:inline-block;padding:2px 4px">
+    <option value="mc">střed modelu</option><option value="c">střed výběru</option>
+    <option value="mn">min výběru</option><option value="mx">max výběru</option>
+    <option value="0">nula</option></select></div>
+  <button id="meshMir">Zrcadlit výběr</button>
+  <div class="lbl"><label><input type="checkbox" id="mirLive"> symetrie při sochání</label>
+   &middot; bez výběru bere střed modelu</div>
   <button id="meshDel" class="danger">Smazat výběr</button>
  </div>
  <div class="sec">
@@ -687,8 +698,51 @@ function pickEdgeChain(ev){
    chain.add(nx);pairs.push([cur,nx]);prev=cur;cur=nx;}}
  return {verts:chain,pairs:pairs};}
 
+// ---- zrcadleni ----
+// Rovina je urcena osou a jednou souradnici. Stetce jsou cele polohove - vazi
+// podle vzdalenosti od bodu zasahu - takze symetrie je u nich jen "udelej to
+// jeste raz u zrcadleneho bodu" a nepotrebuje parovani vrcholu mezi pulkami.
+function mirrorAxis(){return +document.getElementById('mirAx').value;}
+function modelMid(a){let mn=1e9,mx=-1e9;
+ for(const p of pts){if(p[a]<mn)mn=p[a];if(p[a]>mx)mx=p[a];}
+ return pts.length?(mn+mx)/2:0;}
+function mirrorCoord(){
+ const a=mirrorAxis(), at=document.getElementById('mirAt').value;
+ if(at==='0')return 0;
+ if(at==='mc')return modelMid(a);
+ const b=selBBox();
+ if(!b)return null;
+ return at==='mn'?b.mn[a]:at==='mx'?b.mx[a]:b.c[a];}
+function mirrorPt(p,a,c){const q=[p[0],p[1],p[2]];q[a]=2*c-q[a];return q;}
+function liveMirror(){return document.getElementById('mirLive').checked;}
+
 // ---- stetce ----
 function falloff(d){const x=d/radius;return x>=1?0:Math.pow(1-x*x,2);}
+function grabMove(list,delta){
+ for(const [vi,w,p0] of list){
+  pts[vi][0]=p0[0]+delta[0]*w*strength*2;
+  pts[vi][1]=p0[1]+delta[1]*w*strength*2;
+  pts[vi][2]=p0[2]+delta[2]*w*strength*2;}}
+function brushAt(p,vn){
+ if(tool==='pull'||tool==='push'){
+  const step=(tool==='pull'?1:-1)*0.0007*strength*2;
+  for(let vi=0;vi<pts.length;vi++){
+   const d=Math.hypot(pts[vi][0]-p[0],pts[vi][1]-p[1],pts[vi][2]-p[2]);
+   const w=falloff(d);if(!w)continue;
+   pts[vi][0]+=vn[vi][0]*step*w;pts[vi][1]+=vn[vi][1]*step*w;pts[vi][2]+=vn[vi][2]*step*w;}}
+ else if(tool==='smooth'){
+  const lam=0.35*strength;
+  const upd=[];
+  for(let vi=0;vi<pts.length;vi++){
+   const d=Math.hypot(pts[vi][0]-p[0],pts[vi][1]-p[1],pts[vi][2]-p[2]);
+   const w=falloff(d);if(!w||!adj[vi].size)continue;
+   let ax=0,ay=0,az=0;
+   for(const nb of adj[vi]){ax+=pts[nb][0];ay+=pts[nb][1];az+=pts[nb][2];}
+   const n=adj[vi].size;
+   upd.push([vi,pts[vi][0]+(ax/n-pts[vi][0])*lam*w,
+                pts[vi][1]+(ay/n-pts[vi][1])*lam*w,
+                pts[vi][2]+(az/n-pts[vi][2])*lam*w]);}
+  for(const [vi,x,y,z] of upd){pts[vi]=[x,y,z];}}}
 function applyBrush(hit,r){
  if(tool==='grab'&&stroke&&stroke.grab){
   const pl=stroke.plane;
@@ -702,34 +756,19 @@ function applyBrush(hit,r){
   else if(ax==='y')delta=[0,delta[1],0];
   else if(ax==='z')delta=[0,0,delta[2]];
   else if(ax==='n'){const n0=stroke.n0,k=dot3(delta,n0);delta=[n0[0]*k,n0[1]*k,n0[2]*k];}
-  for(const [vi,w,p0] of stroke.grab){
-   pts[vi][0]=p0[0]+delta[0]*w*strength*2;
-   pts[vi][1]=p0[1]+delta[1]*w*strength*2;
-   pts[vi][2]=p0[2]+delta[2]*w*strength*2;}
+  grabMove(stroke.grab,delta);
+  if(stroke.grabM){
+   // odraz vektoru pres rovinu kolmou na osu = zmena znaménka te slozky
+   const dm=[delta[0],delta[1],delta[2]];dm[stroke.mirAx]=-dm[stroke.mirAx];
+   grabMove(stroke.grabM,dm);}
   rebuild();return;}
  if(!hit)return;
  const vn=vertexNormals();
- if(tool==='pull'||tool==='push'){
-  const step=(tool==='pull'?1:-1)*0.0007*strength*2;
-  for(let vi=0;vi<pts.length;vi++){
-   const d=Math.hypot(pts[vi][0]-hit.p[0],pts[vi][1]-hit.p[1],pts[vi][2]-hit.p[2]);
-   const w=falloff(d);if(!w)continue;
-   pts[vi][0]+=vn[vi][0]*step*w;pts[vi][1]+=vn[vi][1]*step*w;pts[vi][2]+=vn[vi][2]*step*w;}
-  rebuild();}
- else if(tool==='smooth'){
-  const lam=0.35*strength;
-  const upd=[];
-  for(let vi=0;vi<pts.length;vi++){
-   const d=Math.hypot(pts[vi][0]-hit.p[0],pts[vi][1]-hit.p[1],pts[vi][2]-hit.p[2]);
-   const w=falloff(d);if(!w||!adj[vi].size)continue;
-   let ax=0,ay=0,az=0;
-   for(const nb of adj[vi]){ax+=pts[nb][0];ay+=pts[nb][1];az+=pts[nb][2];}
-   const n=adj[vi].size;
-   upd.push([vi,pts[vi][0]+(ax/n-pts[vi][0])*lam*w,
-                pts[vi][1]+(ay/n-pts[vi][1])*lam*w,
-                pts[vi][2]+(az/n-pts[vi][2])*lam*w]);}
-  for(const [vi,x,y,z] of upd){pts[vi]=[x,y,z];}
-  rebuild();}}
+ brushAt(hit.p,vn);
+ if(liveMirror()){
+  const a=mirrorAxis(), c=mirrorCoord();
+  brushAt(mirrorPt(hit.p,a,c===null?modelMid(a):c),vn);}
+ rebuild();}
 
 // ---- VTISK ----
 function impParams(hit){
@@ -1157,7 +1196,12 @@ function cutApply(sign){
  sketch=null;buildAdj();rebuild();}
 
 // ---- primitivy (od nuly) ----
-function weldMap(){const map={};return function(x,y,z){
+// seed=true zaradi i uz existujici body, takze se nove svari s temi na miste;
+// bez toho by zrcadleni nechalo na svu dvojici nesvarenych vrcholu
+function weldMap(seed){const map={};
+ if(seed)for(let i=0;i<pts.length;i++){const p=pts[i];
+  map[p[0].toFixed(5)+'_'+p[1].toFixed(5)+'_'+p[2].toFixed(5)]=i;}
+ return function(x,y,z){
  const k=x.toFixed(5)+'_'+y.toFixed(5)+'_'+z.toFixed(5);
  if(map[k]===undefined){pts.push([x,y,z]);map[k]=pts.length-1;}
  return map[k];};}
@@ -1324,7 +1368,17 @@ cv.addEventListener('mousedown',e=>{
    for(let vi=0;vi<pts.length;vi++){
     const d=Math.hypot(pts[vi][0]-hit.p[0],pts[vi][1]-hit.p[1],pts[vi][2]-hit.p[2]);
     const w=falloff(d);
-    if(w)stroke.grab.push([vi,w,[pts[vi][0],pts[vi][1],pts[vi][2]]]);}}
+    if(w)stroke.grab.push([vi,w,[pts[vi][0],pts[vi][1],pts[vi][2]]]);}
+   if(liveMirror()){
+    const a=mirrorAxis(), cc=mirrorCoord();
+    const mp=mirrorPt(hit.p,a,cc===null?modelMid(a):cc);
+    const taken=new Set(stroke.grab.map(g=>g[0]));
+    stroke.mirAx=a;stroke.grabM=[];
+    for(let vi=0;vi<pts.length;vi++){
+     if(taken.has(vi))continue;      // u roviny by si dva tahy prepisovaly vrchol
+     const d=Math.hypot(pts[vi][0]-mp[0],pts[vi][1]-mp[1],pts[vi][2]-mp[2]);
+     const w=falloff(d);
+     if(w)stroke.grabM.push([vi,w,[pts[vi][0],pts[vi][1],pts[vi][2]]]);}}}
   else applyBrush(hit,r);}
  else drag={x:e.clientX,y:e.clientY,b:e.button,shift:e.shiftKey};});
 addEventListener('mousemove',e=>{
@@ -1580,6 +1634,26 @@ function deleteSel(){
  else faces=faces.filter(f=>!f.v.every(vi=>selV.has(vi)));
  selF.clear();selV.clear();buildAdj();rebuild();drawTex();}
 document.getElementById('meshDel').onclick=deleteSel;
+function mirrorSel(){
+ if(!selF.size){alert('Nejdřív vyber facy (nástroj Vybrat).');return;}
+ const a=mirrorAxis(), c=mirrorCoord();
+ if(c===null){alert('Zvolená rovina se počítá z výběru — vyber facy, nebo zvol střed modelu / nulu.');return;}
+ snap();
+ const add=weldMap(true);
+ const nf=[];
+ for(const fi of selF){
+  const f=faces[fi];
+  const nv=f.v.map(vi=>{const q=mirrorPt(pts[vi],a,c);return add(q[0],q[1],q[2]);});
+  if(nv[0]===nv[1]||nv[1]===nv[2]||nv[0]===nv[2])continue;   // faca lezela v rovine
+  // zrcadleni obraci orientaci, takze poradi zpet aby normala mirila ven
+  nf.push({v:[nv[0],nv[2],nv[1]],uv:[f.uv[0],f.uv[2],f.uv[1]],m:f.m});}
+ if(!nf.length){alert('Zrcadlení nic nepřidalo — výběr leží přímo v rovině zrcadlení.');return;}
+ const base=faces.length;
+ faces=faces.concat(nf);
+ selF.clear();selV.clear();
+ for(let i=0;i<nf.length;i++)selF.add(base+i);   // nova pulka zustane vybrana
+ buildAdj();rebuild();drawTex();}
+document.getElementById('meshMir').onclick=mirrorSel;
 document.getElementById('matDel').onclick=()=>{
  if(materials.length<2){alert('Základní materiál nelze smazat.');return;}
  if(!confirm('Smazat materiál "'+materials[activeMat].name+'"? Jeho facy přejdou na materiál 0.'))return;
