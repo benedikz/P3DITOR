@@ -426,6 +426,7 @@ HTML = r"""<!DOCTYPE html>
   <div class="lbl">Soubor</div>
   <button id="save" class="primary">Uložit jako</button>
   <button id="load">Otevřít</button>
+  <button id="imp3d">Přidat .p3d</button>
   <button id="undo">Zpět</button>
   <button id="wire">Drátovka</button>
   <button id="grid" class="on">Mřížka</button>
@@ -438,6 +439,7 @@ HTML = r"""<!DOCTYPE html>
    <option value="0.05">50 mm</option>
   </select>
   <input type="file" id="fileModel" accept=".json,application/json" style="display:none">
+  <input type="file" id="fileP3d" accept=".p3d" style="display:none">
   <div class="hint">
    <kbd>RMB</kbd>/2 prsty rotace &middot; <kbd>Shift+RMB</kbd> posun &middot; pinch/kolečko zoom &middot;
    <kbd>WSAD/QE</kbd> let &middot; <kbd>Ctrl+Z</kbd> zpět &middot; <kbd>Del</kbd> smazat<br>
@@ -1980,6 +1982,94 @@ document.getElementById('save').onclick=()=>{
   faces:faces,materials:materials.map(m=>({name:m.name,path:m.path}))})],{type:'application/json'});
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
  a.download=nm+'.json';a.click();};
+// ---- import MLOD .p3d (prida do scenu, nenahrazuje) ----
+// Stejny binarni pruchod jako parse_lods v Pythonu. Cte jen MLOD, tedy zdrojovy
+// format - p3d vytazene z PBO jsou ODOL (binarizovane) a maji uplne jinou
+// stavbu; ty se do editoru nedostanou a rika se to nahlas.
+function parseMlod(buf){
+ const dv=new DataView(buf), u8=new Uint8Array(buf);
+ const four=o=>String.fromCharCode(u8[o],u8[o+1],u8[o+2],u8[o+3]);
+ const head=four(0);
+ if(head!=='MLOD')throw new Error('hlavička je "'+head+'", ne MLOD. '+
+  (head==='ODOL'?'Tenhle p3d je binarizovaný — potřebuješ zdrojový.':'Není to p3d?'));
+ const nlods=dv.getInt32(8,true);
+ let i=12;
+ const zstr=()=>{let s='';while(u8[i]!==0){s+=String.fromCharCode(u8[i]);i++;}i++;return s;};
+ const lods=[];
+ for(let L=0;L<nlods;L++){
+  if(four(i)!=='P3DM')throw new Error('LOD '+L+' nezačíná P3DM');
+  const npts=dv.getInt32(i+12,true),nnorm=dv.getInt32(i+16,true),nfaces=dv.getInt32(i+20,true);
+  i+=28;
+  const lp=[];
+  for(let k=0;k<npts;k++){lp.push([dv.getFloat32(i,true),dv.getFloat32(i+4,true),
+                                   dv.getFloat32(i+8,true)]);i+=16;}
+  i+=nnorm*12;
+  const lf=[];
+  for(let k=0;k<nfaces;k++){
+   const nv=dv.getInt32(i,true);i+=4;
+   const vs=[];
+   for(let s=0;s<4;s++){
+    const pi=dv.getInt32(i,true),uu=dv.getFloat32(i+8,true),vv=dv.getFloat32(i+12,true);
+    i+=16;
+    if(s<nv)vs.push([pi,uu,vv]);}
+   i+=4;
+   const tx=zstr();zstr();
+   lf.push([vs,tx]);}
+  if(four(i)!=='TAGG')throw new Error('LODu '+L+' chybí TAGG');
+  i+=4;
+  while(true){i+=1;const nm=zstr();const ln=dv.getInt32(i,true);i+=4+ln;
+   if(nm==='#EndOfFile#')break;}
+  const res=dv.getFloat32(i,true);i+=4;
+  lods.push({pts:lp,faces:lf,res:res});}
+ return lods;}
+function matNameFor(path,fallback){
+ let s=(path||'').split(/[\\\/]/).pop().replace(/\.[^.]*$/,'');
+ s=s.replace(/[^A-Za-z0-9_]/g,'');
+ if(!s)s=fallback;
+ let n=s,k=2;
+ while(materials.some(m=>m.name===n))n=s+(k++);
+ return n;}
+function importP3d(buf,fname){
+ const lods=parseMlod(buf);
+ const L=lods[0];
+ // stejne jako strip_interior: zahodit facy se stejnou trojici indexu (shell)
+ const seen=new Set(),fs=[];
+ for(const [vs,tx] of L.faces){
+  const key=vs.map(v=>v[0]).slice().sort((a,b)=>a-b).join(',');
+  if(seen.has(key))continue;seen.add(key);fs.push([vs,tx]);}
+ snap();
+ const base=pts.length, f0=faces.length;
+ for(const p of L.pts)pts.push([-p[0],p[1],p[2]]);   // flipX jako v exportu
+ const mmap={},added=[];
+ for(const [vs,tx] of fs){
+  const path=tx||'';
+  if(mmap[path]===undefined){
+   let mi=path?materials.findIndex(m=>m.path===path):-1;
+   if(mi<0){materials.push({name:matNameFor(path,'imp'),path:path||materials[0].path,
+                            img:null,tex:null});
+    mi=materials.length-1;added.push(materials[mi].name);}
+   mmap[path]=mi;}
+  const mi=mmap[path];
+  const tt=vs.length===3?[[vs[0],vs[1],vs[2]]]:[[vs[0],vs[1],vs[2]],[vs[0],vs[2],vs[3]]];
+  for(const t of tt){
+   const v=[base+t[0][0],base+t[1][0],base+t[2][0]];
+   if(v[0]===v[1]||v[1]===v[2]||v[0]===v[2])continue;
+   faces.push({v:v,uv:[[t[0][1],t[0][2]],[t[1][1],t[1][2]],[t[2][1],t[2][2]]],m:mi});}}
+ selF.clear();selV.clear();
+ for(let k=f0;k<faces.length;k++)selF.add(k);   // prilozeny kus zustane vybrany
+ refreshMats();buildAdj();rebuild();drawTex();
+ let msg='Přidáno z '+fname+': '+(pts.length-base)+' bodů, '+(faces.length-f0)+
+  ' trojúhelníků (LOD 1 z '+lods.length+', rozlišení '+L.res+').\nKus je vybraný — posuň ho gizmem.';
+ if(added.length)msg+='\nNové materiály bez obrázku (zatím šedé): '+added.join(', ');
+ alert(msg);}
+document.getElementById('imp3d').onclick=()=>document.getElementById('fileP3d').click();
+document.getElementById('fileP3d').onchange=function(){
+ const f=this.files[0];if(!f)return;
+ const rd=new FileReader();
+ rd.onload=()=>{try{importP3d(rd.result,f.name);}
+  catch(err){alert('Import .p3d selhal: '+err.message);}};
+ rd.readAsArrayBuffer(f);this.value='';};
+
 document.getElementById('load').onclick=()=>document.getElementById('fileModel').click();
 document.getElementById('fileModel').onchange=function(){
  const f=this.files[0];if(!f)return;

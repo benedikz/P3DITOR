@@ -26,7 +26,34 @@ zjemnit/zjednodušit síť), výběry (plocha/hrana/celek)
 s 3D gizmem a snapem ke mřížce, panel Rozměry (U) s jednotkami mm/cm/m,
 elementární tvary (kvádr, válec, koule, deska, kužel, jehlan, klín, trubka,
 šestihran), více materiálů = DayZ selekce (hiddenSelections), maskový výběr
-UV z atlasu, import/export .json, podlahová mřížka 1 cm.
+UV z atlasu, import/export .json, **přidání .p3d do scény**, **zrcadlení výběru
+a symetrie při sochání**, podlahová mřížka 1 cm.
+
+### Zrcadlení
+
+`Zrcadlit výběr` zkopíruje vybrané facy přes rovinu danou osou a jednou
+souřadnicí (střed modelu / střed výběru / min / max / nula). Zrcadlená kopie
+zůstane vybraná, takže `Sloučit výběr (CSG)` je na jedno kliknutí, kdyby se
+půlky překrývaly. Zrcadlení obrací orientaci, takže se `v` a `uv` prohodí zpět.
+
+Zaškrtávátko `symetrie při sochání` zrcadlí tahy štětců. Jde to snadno proto, že
+`applyBrush` je celý polohový — váží podle vzdálenosti od bodu zásahu — takže
+symetrie je „udělej to ještě raz u zrcadleného bodu" a **nepotřebuje párování
+vrcholů mezi půlkami**. Zrcadlí se ale *tah, ne topologie*: na hrubší straně
+zabere méně vrcholů. Gizmo, extrude, zkosení, škálování, rotace, CSG ani panel
+Rozměry symetrii nemají — každá je vlastní operace.
+
+### Přidání .p3d do scény
+
+`Přidat .p3d` naparsuje MLOD přímo v prohlížeči (stejný binární průchod jako
+`parse_lods` v Pythonu), vezme první LOD, zahodí interior shell jako
+`strip_interior`, neguje X a **přiloží kus do scény** — nenahradí ji. Materiály
+se spárují podle cesty k textuře, nové se přidají (bez obrázku zatím šedé).
+Přiložený kus zůstane vybraný, takže se dá hned posunout gizmem.
+
+**Čte jen MLOD**, tedy zdrojový formát — v mod projektu to tak je, binarizuje se
+až Addon Builderem při zabalení. p3d vytažené z PBO je ODOL a odmítne se
+s vysvětlením. Textury módu jsou `.paa`, na obrázek v editoru je potřeba PNG.
 
 ## Klíčové konvence
 
