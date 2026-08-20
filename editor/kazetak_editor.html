@@ -198,13 +198,14 @@
   <button id="selAll">Vybrat vše</button>
  </div>
  <div class="sec" id="impCtl" style="display:none">
-  <div class="lbl">Vtisk &middot; režim</div>
+  <div class="lbl">Vtisk &middot; režim &middot; <kbd>RMB</kbd> táhni na ploše = otočit tvar</div>
   <select id="impOp">
    <option value="sub" selected>Odečíst (vtisk)</option><option value="uni">Sloučit (přilepit)</option>
   </select>
   <div class="lbl">Vtisk &middot; tvar</div>
   <select id="impShape">
    <option value="sphere" selected>Koule</option><option value="cyl">Válec</option><option value="box">Kvádr</option>
+   <option value="dia">Kosočtverec (hranol)</option>
   </select>
   <div class="lbl">Šířka <span class="val" id="impWV">20</span> &middot;
    výška <span class="val" id="impHV">20</span> &middot;
@@ -296,6 +297,7 @@
   <div class="gbody">
   <button id="undo">Zpět</button>
   <button id="wire">Drátovka</button>
+  <button id="orbitBtn">Orbit</button>
   <button id="grid" class="on">Mřížka</button>
   <div class="sub">Snap ke mřížce</div>
   <select id="snapSel">
@@ -646,6 +648,17 @@ function render(){
              P.c[0]+P.t1[0]*P.hw*sa+P.t2[0]*P.hv*sb-P.n[0]*P.hn,
              P.c[1]+P.t1[1]*P.hw*sa+P.t2[1]*P.hv*sb-P.n[1]*P.hn,
              P.c[2]+P.t1[2]*P.hw*sa+P.t2[2]*P.hv*sb-P.n[2]*P.hn);}
+  else if(P.shape==='dia'){
+   // kosoctverc ma vrcholy NA osach t1/t2 (sirka a vyska jsou uhlopricky) -
+   // duch kresleny obdelnikovym obrysem by byl proti rezu otoceny o 45 stupnu
+   const cs=[];
+   for(const sh2 of [-1,1])
+    for(const [a,b] of [[1,0],[0,1],[-1,0],[0,-1]])
+     cs.push([P.c[0]+P.t1[0]*P.hw*a+P.t2[0]*P.hv*b+P.n[0]*P.hn*sh2,
+              P.c[1]+P.t1[1]*P.hw*a+P.t2[1]*P.hv*b+P.n[1]*P.hn*sh2,
+              P.c[2]+P.t1[2]*P.hw*a+P.t2[2]*P.hv*b+P.n[2]*P.hn*sh2]);
+   const ed=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+   for(const [a,b] of ed)seg.push(...cs[a],...cs[b]);}
   else{
    const cs=[];
    for(const sa of [-1,1])for(const sb of [-1,1])for(const sh2 of [-1,1])
@@ -943,13 +956,18 @@ function applyBrush(hit,r){
  rebuild();}
 
 // ---- VTISK ----
+let impRot=0;   // rotace vtisknuteho tvaru kolem normaly (RMB tazeni)
 function impParams(hit){
  const w=document.getElementById('impW').value/1000;
  const v=document.getElementById('impH').value/1000;
  const d=document.getElementById('impD').value/1000;
  const n=hit.n;
  let t1=norm3(cross(n,Math.abs(n[1])<0.9?[0,1,0]:[1,0,0]));
- const t2=cross(n,t1);
+ let t2=cross(n,t1);
+ if(impRot){const ca=Math.cos(impRot),sa=Math.sin(impRot);
+  const r1=[t1[0]*ca+t2[0]*sa,t1[1]*ca+t2[1]*sa,t1[2]*ca+t2[2]*sa];
+  t2=[t2[0]*ca-t1[0]*sa,t2[1]*ca-t1[1]*sa,t2[2]*ca-t1[2]*sa];
+  t1=r1;}
  // sub: nastroj presahuje nad povrch, rez je presne d hluboko;
  // uni: tvar stoji presne d nad povrchem a je mirne zapusteny, aby byl spoj vodotesny
  const over=Math.max(0.001,d*0.15);
@@ -1148,7 +1166,15 @@ function impToolPolys(P,mat){
  const out=[];
  const add=vs=>{const pl=csgPlane(vs);
   if(pl)out.push({v:vs,uv:vs.map(()=>[0,0]),m:mat,pl:pl});};
- if(P.shape==='box'){
+ if(P.shape==='dia'){
+  // kosoctvercovy hranol: prurez je kosoctverc s vrcholy na osach (sirka/vyska
+  // jsou uhlopricky), vytazeny po normale - jako zub drticky
+  const s=P.hw,u=P.hv,h=P.hn;
+  const c=[[s,0,-h],[0,u,-h],[-s,0,-h],[0,-u,-h],
+           [s,0,h],[0,u,h],[-s,0,h],[0,-u,h]].map(q=>V(q[0],q[1],q[2]));
+  for(const [i,j,k,l] of [[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]])
+   add([c[i],c[j],c[k],c[l]]);}
+ else if(P.shape==='box'){
   const s=P.hw,u=P.hv,h=P.hn;
   const c=[[-s,-u,-h],[s,-u,-h],[s,u,-h],[-s,u,-h],
            [-s,-u,h],[s,-u,h],[s,u,h],[-s,u,h]].map(q=>V(q[0],q[1],q[2]));
@@ -1569,7 +1595,10 @@ cv.addEventListener('mousedown',e=>{
      const w=falloff(d);
      if(w)stroke.grabM.push([vi,w,[pts[vi][0],pts[vi][1],pts[vi][2]]]);}}}
   else applyBrush(hit,r);}
- else drag={x:e.clientX,y:e.clientY,b:e.button,shift:e.shiftKey};});
+ else{
+  if(e.button===2&&tool==='imp'&&!e.shiftKey&&hitMesh(ray(e))){
+   drag={x:e.clientX,y:e.clientY,b:2,imp:true};return;}
+  drag={x:e.clientX,y:e.clientY,b:e.button,shift:e.shiftKey};}});
 addEventListener('mousemove',e=>{
  if(giz){
   if(giz.uniform){
@@ -1600,6 +1629,7 @@ addEventListener('mousemove',e=>{
  if(stroke){const r=ray(e);applyBrush(hitMesh(r),r);return;}
  if(drag){
   const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(drag.imp){impRot+=dx*0.01;drag.x=e.clientX;drag.y=e.clientY;render();return;}
   if(drag.b===2&&!drag.shift){cam.yaw-=dx*0.008;cam.pitch=Math.max(-1.5,Math.min(1.5,cam.pitch+dy*0.008));}
   else{const s=cam.dist*0.0015,vm=viewMat();
    cam.cx-=vm.right[0]*dx*s;cam.cy+=dy*s;cam.cz-=vm.right[2]*dx*s;}
@@ -1652,6 +1682,20 @@ document.getElementById('cutIn').onclick=()=>cutApply(-1);
 document.getElementById('cutCancel').onclick=()=>{sketch=null;render();};
 document.getElementById('wire').onclick=function(){wire=!wire;this.classList.toggle('on',wire);rebuild();};
 document.getElementById('grid').onclick=function(){gridOn=!gridOn;this.classList.toggle('on',gridOn);render();};
+// ---- orbit: kamera pomalu koluje kolem modelu ----
+let orbitOn=false, orbitPrev=null;
+function orbitTick(ts){
+ if(!orbitOn)return;
+ if(orbitPrev!==null){cam.yaw+=(ts-orbitPrev)*0.00025;render();}   // otacka ~25 s
+ orbitPrev=ts;
+ requestAnimationFrame(orbitTick);}
+document.getElementById('orbitBtn').onclick=function(){
+ orbitOn=!orbitOn;this.classList.toggle('on',orbitOn);orbitPrev=null;
+ if(orbitOn)requestAnimationFrame(orbitTick);};
+// rucni rotace kamery (RMB) orbit vypne, at se neperou o yaw
+cv.addEventListener('mousedown',e=>{
+ if(orbitOn&&e.button===2){orbitOn=false;orbitPrev=null;
+  document.getElementById('orbitBtn').classList.remove('on');}});
 document.getElementById('undo').onclick=undo;
 document.getElementById('meshUp').onclick=subdivideSel;
 document.getElementById('meshDn').onclick=simplifySel;
