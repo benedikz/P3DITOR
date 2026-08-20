@@ -301,6 +301,75 @@ HTML = r"""<!DOCTYPE html>
  #ui,#texwrap{transition:transform .28s cubic-bezier(.2,.8,.2,1)}
  #ui.off{transform:translateX(calc(100% + 14px))}
  #texwrap.off{transform:translateX(calc(-100% - 14px))}
+
+ /* ── dialogy ve stylu dayzero-portal ─────────────────────────
+    Overlay rgba(0,0,0,.75), sklenene telo, bile primarni tlacitko.
+    Nahrazuje alert/confirm/prompt prohlizece - ty blokuji a vypadaji
+    jako cizi prvek uprostred vlastniho UI. */
+ #dlg{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;
+  justify-content:center;background:rgba(0,0,0,0);pointer-events:none;
+  transition:background .3s ease}
+ #dlg.on{background:rgba(0,0,0,.75);pointer-events:auto}
+ #dlgBox{width:440px;max-width:92vw;background:rgba(20,20,20,.85);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  border:1px solid rgba(255,255,255,.1);border-radius:14px;
+  box-shadow:0 16px 48px rgba(0,0,0,.5);padding:20px 22px 16px;
+  opacity:0;transform:translateY(18px) scale(.97);
+  transition:opacity .3s ease,transform .3s cubic-bezier(.16,1,.3,1)}
+ #dlg.on #dlgBox{opacity:1;transform:none}
+ #dlgTitle{font:600 .74rem 'Inter',sans-serif;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--mut);margin-bottom:10px}
+ #dlgMsg{font:13px/1.6 'Inter',sans-serif;color:var(--text);white-space:pre-line}
+ #dlgIn{width:100%;margin-top:12px;background:rgba(255,255,255,.07);
+  border:1px solid rgba(255,255,255,.1);border-radius:10px;color:#fff;
+  font:13px 'Inter',sans-serif;padding:10px 12px}
+ #dlgIn:focus{outline:none;border-color:rgba(255,255,255,.2);
+  background:rgba(255,255,255,.1)}
+ #dlgBtns{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+ #dlgBtns button{height:32px;border:none;border-radius:8px;padding:0 14px;
+  font:600 .76rem 'Inter',sans-serif;cursor:pointer}
+ #dlgNo{background:rgba(255,255,255,.09);color:var(--text)}
+ #dlgNo:hover{background:rgba(255,255,255,.14)}
+ #dlgYes{background:#fff;color:#000}
+ #dlgYes:hover{background:#e6e6e6}
+
+
+ /* ── ostruvek se soubory ─────────────────────────────────────
+    Souborove operace patri nad scenu, ne do bocniho panelu vedle
+    modelovacich nastroju. Plovouci pilulka nahore uprostred, inline. */
+ #island{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:5;
+  display:flex;align-items:center;gap:5px;padding:6px;
+  background:rgba(20,20,20,.85);backdrop-filter:blur(20px);
+  -webkit-backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.1);
+  border-radius:16px;box-shadow:0 12px 36px rgba(0,0,0,.5)}
+ #island button{height:30px;margin:0;width:auto;border:none;border-radius:10px;
+  padding:0 11px;background:rgba(255,255,255,.07);color:var(--text);
+  font:600 .74rem 'Inter',sans-serif;display:inline-flex;align-items:center;
+  gap:6px;white-space:nowrap;cursor:pointer}
+ #island button:hover{background:rgba(255,255,255,.14)}
+ #island button.primary{background:#fff;color:#000}
+ #island button.primary:hover{background:#e6e6e6}
+ #island button svg{margin:0}
+ #island .isep{width:1px;height:18px;background:rgba(255,255,255,.12);margin:0 3px}
+ @media (max-width:900px){#island button span{display:none}
+  #island button{padding:0 9px}}
+ /* ── skladaci skupiny ────────────────────────────────────────
+    Panel mel osm sekci porad rozbalenych naraz. Ted je videt jen Nastroje
+    a parametry aktivniho nastroje; ostatni se otevrou kliknutim a stav si
+    editor pamatuje. */
+ .ghead{display:flex;align-items:center;gap:7px;cursor:pointer;
+  font:600 .72rem 'Inter',sans-serif;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--mut);user-select:none}
+ .ghead:hover{color:var(--text)}
+ .ghead svg{width:11px;height:11px;flex:none;margin:0;
+  transition:transform .22s ease;transform:rotate(-90deg)}
+ .grp.open>.ghead svg{transform:none}
+ .grp.open>.ghead{color:var(--text)}
+ .gbody{display:none;margin-top:9px}
+ .grp.open>.gbody{display:block}
+ .sub{font:500 10px 'Roboto Mono',monospace;color:var(--mut);
+  text-transform:uppercase;letter-spacing:.5px;margin:11px 0 5px}
+ .gbody>.sub:first-child{margin-top:0}
  /* jazycky jsou fixed a ne uvnitr panelu: #ui ma overflow-y:auto, uvnitr by
     jazycek scroloval s obsahem. Polohu jim dava placeTabs() z geometrie panelu. */
  .tab{position:fixed;width:27px;height:54px;background:#000;
@@ -326,7 +395,22 @@ HTML = r"""<!DOCTYPE html>
  input[type=number]:focus{border-color:#6a6a74}
 </style></head><body>
 <canvas id="gl"></canvas>
+<div id="dlg"><div id="dlgBox">
+ <div id="dlgTitle">P3DITOR</div>
+ <div id="dlgMsg"></div>
+ <input id="dlgIn" style="display:none">
+ <div id="dlgBtns"><button id="dlgNo">Zrušit</button><button id="dlgYes">OK</button></div>
+</div></div>
 <div id="stat"></div>
+<div id="island">
+ <button id="load"><span>Otevřít</span></button>
+ <button id="imp3d"><span>Přidat .p3d</span></button>
+ <button id="embed"><span>Vložený</span></button>
+ <div class="isep"></div>
+ <button id="save" class="primary"><span>Uložit</span></button>
+ <button id="saveAs"><span>Uložit jako</span></button>
+</div>
+
 <div id="uiTab" class="tab" title="Schovat panel"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></div>
 <div id="texTab" class="tab" title="Schovat atlas"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
 <div id="ui">
@@ -358,7 +442,7 @@ HTML = r"""<!DOCTYPE html>
    <select id="objEps" style="width:64px;display:inline-block;padding:2px 4px">
     <option value="0.0005">0.5 mm</option><option value="0.001" selected>1 mm</option>
     <option value="0.002">2 mm</option><option value="0.004">4 mm</option></select>
-   &middot; kolik toho vzal ukazuje stav vlevo nahoře</div>
+   </div>
   <button id="selAll">Vybrat vše</button>
  </div>
  <div class="sec" id="impCtl" style="display:none">
@@ -387,15 +471,6 @@ HTML = r"""<!DOCTYPE html>
   <button id="cutIn">Vytlačit dovnitř</button>
   <button id="cutCancel" class="danger">Zrušit</button>
  </div>
- <div class="sec">
-  <div class="lbl">Scéna &middot; přidat tvar</div>
-  <div class="tools" style="grid-template-columns:1fr 1fr 1fr">
-   <button id="pBox">Kvádr</button><button id="pCyl">Válec</button><button id="pSph">Koule</button>
-   <button id="pPl">Deska</button><button id="pCone">Kužel</button><button id="pPyr">Jehlan</button>
-   <button id="pWedge">Klín</button><button id="pTube">Trubka</button><button id="pHex">Šestihran</button>
-  </div>
-  <button id="pNew" class="danger" style="margin-top:6px">Nový prázdný</button>
- </div>
  <div class="sec" id="dimCtl" style="display:none">
   <div class="lbl">Rozměry výběru (<kbd>U</kbd>) &middot;
    <select id="unit" style="width:auto;display:inline-block;padding:2px 6px">
@@ -413,17 +488,30 @@ HTML = r"""<!DOCTYPE html>
   <input type="range" id="rotA" min="1" max="180" value="15">
   <button id="rotX">Otočit X</button><button id="rotY">Otočit Y</button><button id="rotZ">Otočit Z</button>
  </div>
- <div class="sec">
-  <div class="lbl">Síť &middot; úpravy výběru</div>
+ <div class="sec grp" id="gShapes">
+  <div class="ghead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>Přidat tvar</div>
+  <div class="gbody">
+  <div class="tools" style="grid-template-columns:1fr 1fr 1fr">
+   <button id="pBox">Kvádr</button><button id="pCyl">Válec</button><button id="pSph">Koule</button>
+   <button id="pPl">Deska</button><button id="pCone">Kužel</button><button id="pPyr">Jehlan</button>
+   <button id="pWedge">Klín</button><button id="pTube">Trubka</button><button id="pHex">Šestihran</button>
+  </div>
+  <button id="pNew" class="danger" style="margin-top:6px">Nový prázdný</button>
+  </div></div>
+ <div class="sec grp" id="gEdit">
+  <div class="ghead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>Úpravy výběru</div>
+  <div class="gbody">
+  <div class="sub">Síť</div>
   <button id="meshUp">Zjemnit</button><button id="meshDn">Zjednodušit</button>
   <button id="meshExt">Extrude</button>
   <button id="meshIn">Ke středu</button><button id="meshOut">Od středu</button>
-  <div class="lbl">Zkosení hrany &middot; šířka
-   <input type="number" id="bevW" value="2" min="0.1" step="0.5" style="width:56px;display:inline-block;padding:2px 6px"> mm &middot; segmenty
+  <button id="meshJoin">Sloučit výběr (CSG)</button>
+  <div class="sub">Hrana &middot; šířka
+   <input type="number" id="bevW" value="2" min="0.1" step="0.5" style="width:56px;display:inline-block;padding:2px 6px"> mm
+   &middot; segmenty
    <input type="number" id="bevS" value="3" min="1" max="12" step="1" style="width:44px;display:inline-block;padding:2px 6px"></div>
   <button id="meshBev">Zkosit / Zaoblit hranu</button>
-  <button id="meshJoin">Sloučit výběr (CSG)</button>
-  <div class="lbl">Zrcadlení &middot; osa
+  <div class="sub">Zrcadlení &middot; osa
    <select id="mirAx" style="width:48px;display:inline-block;padding:2px 4px">
     <option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select>
    &middot; rovina
@@ -435,10 +523,12 @@ HTML = r"""<!DOCTYPE html>
   <button id="meshOrig">Výběr na (0,0,0)</button>
   <div class="lbl"><label><input type="checkbox" id="mirLive"> symetrie při sochání</label>
    &middot; bez výběru bere střed modelu</div>
+  <div class="sub">Odebrat</div>
   <button id="meshDel" class="danger">Smazat výběr</button>
- </div>
- <div class="sec">
-  <div class="lbl">Materiály &middot; DayZ selekce</div>
+  </div></div>
+ <div class="sec grp" id="gMat">
+  <div class="ghead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>Materiály &middot; DayZ selekce</div>
+  <div class="gbody">
   <select id="matSel"></select>
   <div style="margin-top:6px">
    <button id="matAdd">Nový</button>
@@ -447,37 +537,39 @@ HTML = r"""<!DOCTYPE html>
    <button id="matDel" class="danger">Smazat</button>
   </div>
   <input type="file" id="fileTex" accept="image/*" style="display:none">
- </div>
- <div class="sec">
-  <div class="lbl">Soubor</div>
-  <button id="save" class="primary">Uložit jako</button>
-  <button id="load">Otevřít</button>
-  <button id="embed">Vložený model</button>
-  <button id="imp3d">Přidat .p3d + textury</button>
+  </div></div>
+
+ <div class="sec grp" id="gView">
+  <div class="ghead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>Zobrazení a historie</div>
+  <div class="gbody">
   <button id="undo">Zpět</button>
   <button id="wire">Drátovka</button>
   <button id="grid" class="on">Mřížka</button>
-  <span style="font:500 10px 'Roboto Mono',monospace;color:var(--mut);margin-left:4px">SNAP</span>
-  <select id="snapSel" style="width:auto;display:inline-block;padding:4px 6px">
-   <option value="0" selected>Vyp</option>
-   <option value="0.001">1 mm</option>
-   <option value="0.005">5 mm</option>
-   <option value="0.01">10 mm</option>
-   <option value="0.05">50 mm</option>
+  <div class="sub">Snap ke mřížce</div>
+  <select id="snapSel">
+   <option value="0" selected>Vypnuto</option>
+   <option value="0.001">1 mm</option><option value="0.005">5 mm</option>
+   <option value="0.01">10 mm</option><option value="0.05">50 mm</option>
   </select>
-  <input type="file" id="fileModel" accept=".json,application/json" style="display:none">
-  <input type="file" id="fileP3d" accept=".p3d,image/*" multiple style="display:none">
-  <div class="hint">
+  </div></div>
+ <div class="sec grp" id="gHelp">
+  <div class="ghead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>Nápověda</div>
+  <div class="gbody">
+  <div class="hint" style="margin-top:0">
    <kbd>RMB</kbd>/2 prsty rotace &middot; <kbd>Shift+RMB</kbd> posun &middot; pinch/kolečko zoom &middot;
    <kbd>WSAD/QE</kbd> let &middot; <kbd>Ctrl+Z</kbd> zpět &middot; <kbd>Del</kbd> smazat<br>
    <b>Vybrat</b>: najeď na hranu (zvýrazní se) a klikni; klik na plochu = rovina;
    dvojklik = celý kus; <kbd>Alt</kbd>+klik = oblý povrch (plášť válce).
-   Kliknutá hrana jde <b>Zkosit / Zaoblit</b> (sekce Síť).
+   Kliknutá hrana jde <b>Zkosit / Zaoblit</b> (Úpravy výběru).
+    <b>Celý objekt</b> slepuje kusy podle vzdálenosti vrcholů &mdash; kolik toho klik
+    vzal, ukazuje počet facet ve stavovém řádku vlevo nahoře.
    Šipky gizma = posun, <kbd>Shift</kbd>+šipka = škálování v ose,
    žlutý střed = ke středu / od středu. Klávesové šipky = mm posuny.<br>
    Uložený <b>.json</b> mi předej &mdash; zapeču do hry (bake / bakenew).
   </div>
- </div>
+  </div></div>
+ <input type="file" id="fileModel" accept=".json,application/json" style="display:none">
+ <input type="file" id="fileP3d" accept=".p3d,image/*" multiple style="display:none">
 </div>
 <div id="texwrap">
  <div id="texhead">Atlas textury</div>
@@ -609,7 +701,8 @@ function loadMatImage(mi,src){const im=new Image();
  im.onload=function(){materials[mi].img=im;materials[mi].tex=makeGLTex(im);
   if(mi===activeMat){fitTex();drawTex();}render();};
  im.src=src;}
-loadMatImage(0,"data:image/png;base64,__TEXB64__");
+const EMBED_TEX="data:image/png;base64,__TEXB64__";
+let sceneName=null;   // jmeno toho, co je vazne ve scene (ne vlozeneho modelu)
 
 function faceNormal(f){const a=pts[f.v[0]],b=pts[f.v[1]],c=pts[f.v[2]];
  return norm3(cross(sub3(b,a),sub3(c,a)));}
@@ -654,7 +747,8 @@ function rebuild(){
   nLine=la.length/3;
   gl.bindBuffer(gl.ARRAY_BUFFER,bufL);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(la),gl.DYNAMIC_DRAW);}
  document.getElementById('stat').textContent=
-  MESH_NAME+" | "+pts.length+" bodů, "+faces.length+" tri | mat: "+materials[activeMat].name+
+  (faces.length?(sceneName||MESH_NAME):"prázdná scéna")+
+  " | "+pts.length+" bodů, "+faces.length+" tri | mat: "+materials[activeMat].name+
   (selF.size||selV.size?(" | výběr "+selF.size+"f/"+selV.size+"v"):"");
  try{if(dimOn)updateDims();}catch(_e){}
  render();}
@@ -1625,12 +1719,15 @@ function addPrim(kind){
    const uvf=(x,z)=>[(x+S2)/(2*S2),(z+S2)/(2*S2)];
    quad(P(x0,z0),P(x1,z0),P(x1,z1),P(x0,z1),uvf(x0,z0),uvf(x1,z0),uvf(x1,z1),uvf(x0,z1));}}
  buildAdj();rebuild();}
-function newScene(){
- if(!confirm('Smazat celý model a začít od nuly?'))return;
- snap();pts=[];faces=[];selF.clear();selV.clear();buildAdj();rebuild();drawTex();}
+async function newScene(){
+ if(!await dzConfirm('Smazat celý model a začít od nuly?','Nová scéna'))return;
+ snap();pts=[];faces=[];selF.clear();selV.clear();sceneName=null;
+ buildAdj();rebuild();drawTex();}
 function loadEmbedded(){
  if(!MESH.pts||!MESH.pts.length){alert('V tomhle editoru není vložený žádný model.');return;}
  snap();
+ sceneName=MESH_NAME;
+ if(!materials[0].img)loadMatImage(0,EMBED_TEX);   // textura patri k vlozenemu modelu
  const base=pts.length, f0=faces.length;
  for(const p of MESH.pts)pts.push([p[0],p[1],p[2]]);
  for(const f of MESH.faces)
@@ -2012,9 +2109,10 @@ function mirrorSel(){
  for(let i=0;i<nf.length;i++)selF.add(base+i);   // nova pulka zustane vybrana
  buildAdj();rebuild();drawTex();}
 document.getElementById('meshMir').onclick=mirrorSel;
-document.getElementById('matDel').onclick=()=>{
+document.getElementById('matDel').onclick=async()=>{
  if(materials.length<2){alert('Základní materiál nelze smazat.');return;}
- if(!confirm('Smazat materiál "'+materials[activeMat].name+'"? Jeho facy přejdou na materiál 0.'))return;
+ if(!await dzConfirm('Smazat materiál "'+materials[activeMat].name+
+  '"? Jeho facy přejdou na materiál 0.','Smazat materiál'))return;
  snap();
  const del=activeMat;
  for(const f of faces){if(f.m===del)f.m=0;else if(f.m>del)f.m--;}
@@ -2082,14 +2180,25 @@ function rotSel(axis){
 document.getElementById('rotX').onclick=()=>rotSel(0);
 document.getElementById('rotY').onclick=()=>rotSel(1);
 document.getElementById('rotZ').onclick=()=>rotSel(2);
-document.getElementById('save').onclick=()=>{
- let nm=prompt('Uložit jako (název souboru):','edited');
- if(nm===null)return;
- nm=(nm||'edited').replace(/\.json$/i,'');
- const blob=new Blob([JSON.stringify({flipX:true,pts:pts,
-  faces:faces,materials:materials.map(m=>({name:m.name,path:m.path}))})],{type:'application/json'});
+function saveJson(nm){
+ const blob=new Blob([JSON.stringify({flipX:true,pts:pts,faces:faces,
+  materials:materials.map(m=>({name:m.name,path:m.path}))})],{type:'application/json'});
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
- a.download=nm+'.json';a.click();};
+ a.download=nm.replace(/\.json$/i,'')+'.json';a.click();
+ sceneName=nm;rebuild();}
+// Ulozit pouzije jmeno, ktere uz scena ma (z importu nebo predchoziho ulozeni),
+// a nic se neptá. Zeptá se jen, kdyz zadne jmeno nezna.
+document.getElementById('save').onclick=async()=>{
+ if(!faces.length){alert('Scéna je prázdná, není co ukládat.');return;}
+ let nm=(sceneName||'').replace(/\.(p3d|json)$/i,'');
+ if(!nm){nm=await dzPrompt('Název souboru:','model','Uložit');if(nm===null)return;}
+ saveJson(nm||'model');};
+document.getElementById('saveAs').onclick=async()=>{
+ if(!faces.length){alert('Scéna je prázdná, není co ukládat.');return;}
+ const nm=await dzPrompt('Název souboru:',
+  (sceneName||'model').replace(/\.(p3d|json)$/i,''),'Uložit jako');
+ if(nm===null)return;
+ saveJson(nm||'model');};
 // ---- import MLOD .p3d (prida do scenu, nenahrazuje) ----
 // Stejny binarni pruchod jako parse_lods v Pythonu. Cte jen MLOD, tedy zdrojovy
 // format - p3d vytazene z PBO jsou ODOL (binarizovane) a maji uplne jinou
@@ -2165,7 +2274,7 @@ function importP3d(buf,fname){
    faces.push({v:v,uv:[[t[0][1],t[0][2]],[t[1][1],t[1][2]],[t[2][1],t[2][2]]],m:mi});}}
  selF.clear();selV.clear();
  for(let k=f0;k<faces.length;k++)selF.add(k);   // prilozeny kus zustane vybrany
- lastName=fname;
+ lastName=fname;sceneName=fname;
  refreshMats();buildAdj();rebuild();drawTex();
  let msg='Přidáno z '+fname+': '+(pts.length-base)+' bodů, '+(faces.length-f0)+
   ' trojúhelníků (LOD 1 z '+lods.length+', rozlišení '+L.res+').\nKus je vybraný — posuň ho gizmem.';
@@ -2241,8 +2350,8 @@ function refreshMats(){matSel.innerHTML='';
   o.value=i;o.textContent=i+': '+m.name+(m.img?'':' (bez obrázku)');matSel.appendChild(o);});
  matSel.value=activeMat;}
 matSel.onchange=function(){activeMat=+this.value;fitTex();drawTex();rebuild();};
-document.getElementById('matAdd').onclick=()=>{
- const name=prompt('Název selekce/materiálu (ascii, bez mezer):','camo');
+document.getElementById('matAdd').onclick=async()=>{
+ const name=await dzPrompt('Název selekce/materiálu (ascii, bez mezer):','camo','Nový materiál');
  if(!name)return;
  const path='RevivalPlus\\gear\\custom\\data\\'+name+'_co.paa';
  materials.push({name:name,path:path,img:null,tex:null});
@@ -2471,6 +2580,54 @@ function flyStep(ts){
  render();
  requestAnimationFrame(flyStep);}
 // ---- SVG ikonky (bile, currentColor -> na aktivnim tlacitku cerne) ----
+// ---- skladaci skupiny panelu ----
+for(const g of document.querySelectorAll('.grp')){
+ const key='p3d.grp.'+g.id;
+ const st=localStorage.getItem(key);
+ if(st==='1')g.classList.add('open');
+ else if(st==='0')g.classList.remove('open');
+ g.querySelector('.ghead').addEventListener('click',()=>{
+  g.classList.toggle('open');
+  localStorage.setItem(key,g.classList.contains('open')?'1':'0');
+  placeTabs();});}
+
+// ---- dialogy ----
+// Prohlizecovy alert/confirm/prompt blokuji vlakno a vypadaji jako cizi okno
+// uprostred vlastniho UI. Tohle jsou stejne dialogy ve stylu portalu, ale
+// asynchronni: alert se prepisuje globalne, takze vsechna existujici volani
+// funguji dal, jen uz neblokuji.
+let dlgResolve=null;
+function dlgOpen(kind,msg,title,def){
+ const d=document.getElementById('dlg');
+ document.getElementById('dlgMsg').textContent=msg;
+ document.getElementById('dlgTitle').textContent=title||'P3DITOR';
+ const inp=document.getElementById('dlgIn');
+ inp.style.display=kind==='prompt'?'block':'none';
+ if(kind==='prompt')inp.value=def||'';
+ document.getElementById('dlgNo').style.display=kind==='alert'?'none':'inline-block';
+ d.classList.add('on');
+ if(kind==='prompt')setTimeout(()=>{inp.focus();inp.select();},60);
+ return new Promise(res=>{dlgResolve=res;});
+}
+function dlgClose(val){
+ document.getElementById('dlg').classList.remove('on');
+ const r=dlgResolve;dlgResolve=null;
+ if(r)r(val);
+}
+document.getElementById('dlgYes').onclick=()=>dlgClose(
+ document.getElementById('dlgIn').style.display==='block'
+  ? document.getElementById('dlgIn').value : true);
+document.getElementById('dlgNo').onclick=()=>dlgClose(null);
+document.getElementById('dlg').addEventListener('mousedown',e=>{
+ if(e.target.id==='dlg')dlgClose(null);});
+addEventListener('keydown',e=>{
+ if(!dlgResolve)return;
+ if(e.key==='Escape'){e.preventDefault();dlgClose(null);}
+ else if(e.key==='Enter'){e.preventDefault();document.getElementById('dlgYes').click();}},true);
+window.alert=m=>dlgOpen('alert',m);
+function dzConfirm(m,t){return dlgOpen('confirm',m,t).then(v=>v===true);}
+function dzPrompt(m,def,t){return dlgOpen('prompt',m,t,def);}
+
 // ---- UV: rozbalit a naskladat na ctverec ----
 // Port tools/uv_pack.py. Ostrovy pres sdilene hrany dokud se normaly nerozejdou
 // o vic nez uhel, projekce do roviny prumerne normaly, otoceni podle hlavni osy,
@@ -2589,13 +2746,14 @@ function uvGutter(lab,size,pad){
   cur=nx;}
  return bad;
 }
-function uvDump(){
+async function uvDump(){
  if(!faces.length){alert('Scéna je prázdná.');return;}
  const size=+document.getElementById('uvSize').value;
  const pad=+document.getElementById('uvPad').value;
  const ang=+document.getElementById('uvAng').value;
- if(!confirm('Rozbalí UV celého modelu na list '+size+'×'+size+' (gutter '+pad+
-  ' px) a přepíše stávající UV.\nPůvodní atlas tím přestane platit. Zpět = Undo.\n\nPokračovat?'))return;
+ if(!await dzConfirm('Rozbalí UV celého modelu na list '+size+'×'+size+' (gutter '+pad+
+  ' px) a přepíše stávající UV.\nPůvodní atlas tím přestane platit. Zpět = Undo.',
+  'Rozbalit UV'))return;
  snap();
  const groups=uvCharts(ang);
  const charts=groups.map(g=>{const r=uvFlatten(g);return {faces:g,uv2:r.uv2,ext:r.ext};});
@@ -2707,6 +2865,9 @@ const ICONS={
  matAssign:'<path d="M2 8l6-6h6v6l-6 6z"/><circle cx="11" cy="5" r="1"/>',
  matDel:'<path d="M3 8h10"/>',
  save:'<path d="M3 3h8l2 2v8H3zM5 3v4h6V3M5 13V9h6v4"/>',
+ saveAs:'<path d="M3 3h7l2 2v4M3 3v10h5M11 11h4M13 9v4"/>',
+ imp3d:'<path d="M8 2L14 5v6l-6 3-6-3V5zM2 5l6 3 6-3M8 8v6"/>',
+ embed:'<path d="M2 4h12v9H2zM2 7h12M5 4v3"/>',
  load:'<path d="M1 4h5l2 2h7v7H1z"/>',
  undo:'<path d="M4 7L1 4l3-3M1 4h9a5 5 0 010 10H6"/>',
  wire:'<path d="M2 13L8 3l6 10zM5.5 8.5h5M8 13V8.5"/>',
