@@ -134,6 +134,30 @@ Když se rovinné plochy sloučit nedají, je to skoro vždy proto, že obrys m�
 skutečné rohy — u kazeťáku 12 520 z 13 120. Pak už polygony nežerou triangulace,
 ale sama geometrie detailu (drážky mřížky, segmenty knoflíků, plytké výřezy).
 
+### `tools/make_beerhop.py` + `tools/xsect.py` — chmelové hlávky
+
+Tři hlávky ležící vedle sebe, každá jinak velká, jinak otočená a s rozhozenými
+šupinami. Atlas `beerhop_co.png` je fotografický a **RGB bez alfy**, takže
+listeny nelze vystřihnout jako billboardy — z každé kartičky by byl zelený
+obdélník. Hlávka je proto uzavřené vřeteno a na něm šupiny jako šindele; každá
+nese celý listen (stopkou nahoru), obdélníkové pozadí se neprozradí, protože je
+stejně zelené, a tělo je namapované na tmavší čisté pozadí, takže mezery čtou
+jako stín. **Albedo v atlasu končí na v = 0,6507** — níž je normálová mapa a dvě
+grayscale; generátor to kontroluje a odmítne zapsat.
+
+`xsect.py` testuje, že se **žádné dvě šupiny neprotínají** (trojúhelník-trojúhelník
+na všech párech bez sdíleného vrcholu). Na pohled to nepoznáš a v DayZ se prolnuté
+hrany projeví blikáním. Klíčové je `FLARE` — rozevřený volný okraj nemůže
+proseknout šupinu pod sebou — a rozestup kusů; obojí je vyladěné na nulu.
+
+```
+py tools/make_beerhop.py out.json && py tools/xsect.py out.json
+py mlod_edit.py bakenew out.json RPL_BeerHop.p3d 0.01
+```
+
+600 trojúhelníků, 696 bodů, 46 × 23 × 70 mm. `TEX_PATH` v generátoru je odhad
+cesty v módu a chce zkontrolovat.
+
 ### `tools/verify_json.py` — nezávislé ověření, že se nic nezměnilo
 
 Nevěří účetnictví optimalizátoru. Vystřelí 40 000 náhodných paprsků zvenku
