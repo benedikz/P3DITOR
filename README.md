@@ -29,6 +29,11 @@ elementární tvary (kvádr, válec, koule, deska, kužel, jehlan, klín, trubka
 UV z atlasu, import/export .json, **přidání .p3d do scény**, **zrcadlení výběru
 a symetrie při sochání**, podlahová mřížka 1 cm.
 
+**Panely jde zasunout** — jazýček s chevronem na hraně obrazovky (uprostřed
+výšky panelu). Jsou `position:fixed` a ne uvnitř panelu, protože `#ui` má
+`overflow-y:auto` a jazýček by scroloval s obsahem; polohu jim dopočítává
+`placeTabs()` z geometrie panelu, protože atlas mění šířku podle náhledu.
+
 **Start je prázdná plocha.** Materiály a textura se z exportu načtou, mesh ne —
 vložený model je pořád v souboru, jen se na něj musí kliknout (`Vložený model`).
 Přiloží se do scény jako `Přidat .p3d`, tedy vybraný a připravený k posunutí.
@@ -49,11 +54,16 @@ Rozměry symetrii nemají — každá je vlastní operace.
 
 ### Přidání .p3d do scény
 
-`Přidat .p3d` naparsuje MLOD přímo v prohlížeči (stejný binární průchod jako
+`Přidat .p3d + textury` naparsuje MLOD přímo v prohlížeči (stejný binární průchod jako
 `parse_lods` v Pythonu), vezme první LOD, zahodí interior shell jako
 `strip_interior`, neguje X a **přiloží kus do scény** — nenahradí ji. Materiály
-se spárují podle cesty k textuře, nové se přidají (bez obrázku zatím šedé).
-Přiložený kus zůstane vybraný, takže se dá hned posunout gizmem.
+se spárují podle cesty k textuře, nové se přidají.
+
+**Ve stejném výběru můžeš přiložit i textury** (`.png/.jpg/.tga`) — napárují se
+k materiálům podle jména souboru bez přípony: faca v p3d nese
+`...\beerhop_co.paa`, soubor se jmenuje `beerhop_co.png`, takže sedí. Celý paket
+se tím načte jednou akcí. Přiložený kus zůstane vybraný, dá se hned posunout
+gizmem.
 
 **Čte jen MLOD**, tedy zdrojový formát — v mod projektu to tak je, binarizuje se
 až Addon Builderem při zabalení. p3d vytažené z PBO je ODOL a odmítne se

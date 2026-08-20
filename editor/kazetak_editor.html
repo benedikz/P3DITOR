@@ -48,6 +48,23 @@
   color:var(--mut);padding:9px 12px;border-bottom:1px solid var(--border)}
  #texbody{padding:10px 12px 12px}
  #texcv{border:1px solid var(--border2);cursor:crosshair;display:block;background:#0a0a0b}
+ /* zasouvaci panely: jazycek visi na vnitrni strane panelu, takze kdyz panel
+    odjede za okraj, jazycek zustane presne na hrane obrazovky */
+ #ui,#texwrap{transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+ #ui.off{transform:translateX(calc(100% + 14px))}
+ #texwrap.off{transform:translateX(calc(-100% - 14px))}
+ /* jazycky jsou fixed a ne uvnitr panelu: #ui ma overflow-y:auto, uvnitr by
+    jazycek scroloval s obsahem. Polohu jim dava placeTabs() z geometrie panelu. */
+ .tab{position:fixed;width:27px;height:54px;background:#000;
+  border:1px solid var(--border);cursor:pointer;z-index:4;
+  display:flex;align-items:center;justify-content:center;color:#fff;
+  transition:left .28s cubic-bezier(.2,.8,.2,1),right .28s cubic-bezier(.2,.8,.2,1)}
+ .tab:hover{background:#17171a}
+ .tab svg{width:15px;height:15px;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+ #uiTab{border-radius:8px 0 0 8px;border-right:none}
+ #texTab{border-radius:0 8px 8px 0;border-left:none}
+ /* chevron miri ven (od stredu) = zasunout; po zasunuti se otoci dovnitr */
+ .tab.flip svg{transform:scaleX(-1)}
  .hint{font:11px 'Inter',sans-serif;color:var(--mut);margin-top:8px}
  .hint b{color:var(--text);font-weight:600}
  kbd{font:500 10px 'Roboto Mono',monospace;background:var(--panel2);border:1px solid var(--border2);
@@ -62,6 +79,8 @@
 </style></head><body>
 <canvas id="gl"></canvas>
 <div id="stat"></div>
+<div id="uiTab" class="tab" title="Schovat panel"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></div>
+<div id="texTab" class="tab" title="Schovat atlas"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
 <div id="ui">
  <div class="sec">
   <div class="lbl">Nástroje</div>
@@ -179,7 +198,7 @@
   <button id="save" class="primary">Uložit jako</button>
   <button id="load">Otevřít</button>
   <button id="embed">Vložený model</button>
-  <button id="imp3d">Přidat .p3d</button>
+  <button id="imp3d">Přidat .p3d + textury</button>
   <button id="undo">Zpět</button>
   <button id="wire">Drátovka</button>
   <button id="grid" class="on">Mřížka</button>
@@ -192,7 +211,7 @@
    <option value="0.05">50 mm</option>
   </select>
   <input type="file" id="fileModel" accept=".json,application/json" style="display:none">
-  <input type="file" id="fileP3d" accept=".p3d" style="display:none">
+  <input type="file" id="fileP3d" accept=".p3d,image/*" multiple style="display:none">
   <div class="hint">
    <kbd>RMB</kbd>/2 prsty rotace &middot; <kbd>Shift+RMB</kbd> posun &middot; pinch/kolečko zoom &middot;
    <kbd>WSAD/QE</kbd> let &middot; <kbd>Ctrl+Z</kbd> zpět &middot; <kbd>Del</kbd> smazat<br>
@@ -311,8 +330,13 @@ buildGrid();
 function makeGLTex(image){const tx=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tx);
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
- gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);return tx;}
+ // WebGL1 zvlada REPEAT jen na mocninach dvou, na cemkoli jinem vrati cernou.
+ // Atlas 1254x1254 se takhle kreslil uplne cerny, kazetak 1024 fungoval.
+ const pot=x=>x>0&&(x&(x-1))===0;
+ const w=image.naturalWidth||image.width, h=image.naturalHeight||image.height;
+ const wrap=(pot(w)&&pot(h))?gl.REPEAT:gl.CLAMP_TO_EDGE;
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wrap);return tx;}
 function loadMatImage(mi,src){const im=new Image();
  im.onload=function(){materials[mi].img=im;materials[mi].tex=makeGLTex(im);
   if(mi===activeMat){fitTex();drawTex();}render();};
@@ -1825,15 +1849,46 @@ function importP3d(buf,fname){
  refreshMats();buildAdj();rebuild();drawTex();
  let msg='Přidáno z '+fname+': '+(pts.length-base)+' bodů, '+(faces.length-f0)+
   ' trojúhelníků (LOD 1 z '+lods.length+', rozlišení '+L.res+').\nKus je vybraný — posuň ho gizmem.';
- if(added.length)msg+='\nNové materiály bez obrázku (zatím šedé): '+added.join(', ');
- alert(msg);}
+ if(added.length)msg+='\nNové materiály bez obrázku: '+added.join(', ');
+ return msg;}
+
+// Naparuje obrazky k materialum podle jmena souboru bez pripony: faca v p3d
+// nese cestu ...\beerhop_co.paa, vybrany PNG se jmenuje beerhop_co.png, takze
+// staci srovnat zakladni jmena. Diky tomu jde nacist cely paket naraz.
+function baseName(p){return (p||'').split(/[\\\/]/).pop().replace(/\.[^.]*$/,'').toLowerCase();}
+function bindTextures(files){
+ const hit=[],miss=[];
+ for(const f of files){
+  const b=baseName(f.name);
+  let mi=materials.findIndex(m=>baseName(m.path)===b);
+  if(mi<0&&materials.length===1&&files.length===1)mi=0;   // jedina textura, jediny material
+  if(mi<0){miss.push(f.name);continue;}
+  hit.push(materials[mi].name+' <- '+f.name);
+  const rd=new FileReader();
+  const target=mi;
+  rd.onload=()=>loadMatImage(target,rd.result);
+  rd.readAsDataURL(f);}
+ return {hit:hit,miss:miss};}
 document.getElementById('imp3d').onclick=()=>document.getElementById('fileP3d').click();
 document.getElementById('fileP3d').onchange=function(){
- const f=this.files[0];if(!f)return;
+ const all=[...this.files];this.value='';
+ if(!all.length)return;
+ const p3d=all.filter(f=>/\.p3d$/i.test(f.name));
+ const imgs=all.filter(f=>/\.(png|jpg|jpeg|bmp|tga)$/i.test(f.name));
+ if(p3d.length>1){alert('Vyber jen jeden .p3d (textur klidně víc).');return;}
+ const finish=(msg)=>{
+  if(imgs.length){
+   const r=bindTextures(imgs);
+   if(r.hit.length)msg+='\nTextury: '+r.hit.join(', ');
+   if(r.miss.length)msg+='\nBez odpovídajícího materiálu: '+r.miss.join(', ');}
+  else if(p3d.length)msg+='\nTexturu jsi nepřidal — přilož ji do stejného výběru '+
+   'a napáruje se sama podle jména.';
+  alert(msg);};
+ if(!p3d.length){finish('Načteno bez modelu.');return;}
  const rd=new FileReader();
- rd.onload=()=>{try{importP3d(rd.result,f.name);}
+ rd.onload=()=>{try{finish(importP3d(rd.result,p3d[0].name));}
   catch(err){alert('Import .p3d selhal: '+err.message);}};
- rd.readAsArrayBuffer(f);this.value='';};
+ rd.readAsArrayBuffer(p3d[0]);};
 
 document.getElementById('load').onclick=()=>document.getElementById('fileModel').click();
 document.getElementById('fileModel').onchange=function(){
@@ -2096,6 +2151,28 @@ function flyStep(ts){
  render();
  requestAnimationFrame(flyStep);}
 // ---- SVG ikonky (bile, currentColor -> na aktivnim tlacitku cerne) ----
+// ---- zasouvaci panely ----
+// Jazycek sedi na vnitrni hrane panelu, kdyz je vysunuty, a na hrane obrazovky,
+// kdyz je zasunuty. Poloha se pocita z realne geometrie panelu, protoze atlas
+// meni sirku podle velikosti nahledu.
+function placeTabs(){
+ for(const [tid,pid,side] of [['uiTab','ui','right'],['texTab','texwrap','left']]){
+  const tab=document.getElementById(tid), pan=document.getElementById(pid);
+  const off=pan.classList.contains('off');
+  const r=pan.getBoundingClientRect();
+  tab.style.top=Math.round(r.top+r.height/2-27)+'px';
+  if(side==='right')tab.style.right=off?'0px':Math.round(innerWidth-r.left)+'px';
+  else tab.style.left=off?'0px':Math.round(r.right)+'px';
+  tab.classList.toggle('flip',off);
+  tab.title=(off?'Vysunout ':'Schovat ')+(pid==='ui'?'panel':'atlas');}}
+for(const [tid,pid] of [['uiTab','ui'],['texTab','texwrap']])
+ document.getElementById(tid).addEventListener('click',e=>{
+  e.stopPropagation();
+  document.getElementById(pid).classList.toggle('off');
+  placeTabs();});
+addEventListener('resize',placeTabs);
+placeTabs();
+
 function ic(body){return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" '+
  'stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>';}
 const ICONS={
