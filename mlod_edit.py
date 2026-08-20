@@ -353,7 +353,13 @@ HTML = r"""<!DOCTYPE html>
  </div>
  <div class="sec" id="selCtl" style="display:none">
   <div class="lbl">Vybrat &middot; co označovat</div>
-  <button id="selMA" class="on">Vše</button><button id="selMF">Jen plochy</button><button id="selME">Jen hrany</button>
+  <button id="selMA" class="on">Vše</button><button id="selMF">Jen plochy</button><button id="selME">Jen hrany</button><button id="selMO">Celý objekt</button>
+  <div class="lbl">Celý objekt &middot; slepí kusy do
+   <select id="objEps" style="width:64px;display:inline-block;padding:2px 4px">
+    <option value="0.0005">0.5 mm</option><option value="0.001" selected>1 mm</option>
+    <option value="0.002">2 mm</option><option value="0.004">4 mm</option></select>
+   &middot; kolik toho vzal ukazuje stav vlevo nahoře</div>
+  <button id="selAll">Vybrat vše</button>
  </div>
  <div class="sec" id="impCtl" style="display:none">
   <div class="lbl">Vtisk &middot; režim</div>
@@ -426,6 +432,7 @@ HTML = r"""<!DOCTYPE html>
     <option value="mn">min výběru</option><option value="mx">max výběru</option>
     <option value="0">nula</option></select></div>
   <button id="meshMir">Zrcadlit výběr</button>
+  <button id="meshOrig">Výběr na (0,0,0)</button>
   <div class="lbl"><label><input type="checkbox" id="mirLive"> symetrie při sochání</label>
    &middot; bez výběru bere střed modelu</div>
   <button id="meshDel" class="danger">Smazat výběr</button>
@@ -487,6 +494,19 @@ HTML = r"""<!DOCTYPE html>
    <button id="texRot">90&deg;</button>
    <button id="texMir">Zrcadlit</button>
   </div>
+  <div class="lbl" style="margin-top:10px">UV dump &middot; list
+   <select id="uvSize" style="width:74px;display:inline-block;padding:2px 4px">
+    <option>512</option><option selected>1024</option><option>2048</option>
+    <option>4096</option></select>
+   &middot; gutter
+   <select id="uvPad" style="width:56px;display:inline-block;padding:2px 4px">
+    <option>2</option><option>4</option><option selected>8</option>
+    <option>16</option></select> px
+   &middot; úhel
+   <select id="uvAng" style="width:60px;display:inline-block;padding:2px 4px">
+    <option>25</option><option selected>40</option><option>55</option>
+    <option>70</option></select>&deg;</div>
+  <button id="uvDump">Rozbalit a stáhnout UV</button>
   <div class="hint" style="max-width:420px">
    Kolečko zoom &middot; <kbd>RMB</kbd> posun &middot; <kbd>LMB</kbd> maluje výběr (zelený)
    &middot; výřez = obálka výběru
@@ -509,7 +529,7 @@ let hoverEdge=null;  // {verts,pairs} pod kurzorem v rezimu Vybrat
 let sketch=null;   // {o,n,e1,e2,p2:[[a,b]...]}
 const cv=document.getElementById('gl'), gl=cv.getContext('webgl',{antialias:true});
 let cam={yaw:0.6,pitch:0.35,dist:0.65,cx:0,cy:0.05,cz:0};
-let wire=false, hover=null, stroke=null;
+let wire=false, hover=null, stroke=null, lastName=null;
 
 function snap(){undoStack.push(JSON.stringify({p:pts,f:faces}));if(undoStack.length>40)undoStack.shift();}
 function undo(){if(!undoStack.length)return;const s=JSON.parse(undoStack.pop());
@@ -908,6 +928,36 @@ function floodSmooth(fi){
    for(const nb of em[key]||[]){
     if(!out.has(nb)&&dot3(ns[ci],ns[nb])>=lim){out.add(nb);q.push(nb);}}}}
  return out;}
+// Vyber celeho objektu nesmi jit po sdilenych hranach: supiny chmelove hlavky
+// jsou samostatne klapky, takze floodIsland vrati jen telo (98 z 600 facet).
+// Grupuje se proto podle blizkosti VRCHOLU, s volitelnou toleranci.
+//
+// Pozor, neni to spolehlive vzdycky: kdyz je mezera uvnitr objektu srovnatelna
+// s mezerou mezi objekty, zadna tolerance je nerozdeli. U tri chmelovych hlavek
+// je supina 1.3 mm od svého tela a hlavky 5 mm od sebe, takze do 1 mm vyjdou
+// samotna tela (98 facet), pri 2 mm se dva kusy sliji (400) a pri 3 mm je vse
+// jeden kus (600). Proto je tolerance videt v UI a pocet vybranych facet ve
+// stavovem radku - at je hned poznat, co klik vlastne vzal.
+function floodObject(fi){
+ const eps=+document.getElementById('objEps').value;
+ const cell=eps*2, grid={};
+ pts.forEach((p,i)=>{const k=Math.floor(p[0]/cell)+'_'+Math.floor(p[1]/cell)+'_'+
+  Math.floor(p[2]/cell);(grid[k]=grid[k]||[]).push(i);});
+ const par=pts.map((_,i)=>i);
+ const find=x=>{while(par[x]!==x){par[x]=par[par[x]];x=par[x];}return x;};
+ pts.forEach((p,i)=>{
+  const bx=Math.floor(p[0]/cell),by=Math.floor(p[1]/cell),bz=Math.floor(p[2]/cell);
+  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){
+   const l=grid[(bx+dx)+'_'+(by+dy)+'_'+(bz+dz)];if(!l)continue;
+   for(const j of l){if(j<=i)continue;const q=pts[j];
+    if(Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<=eps){
+     const a=find(i),b=find(j);if(a!==b)par[a]=b;}}}});
+ faces.forEach(f=>{const a=find(f.v[0]);
+  for(const v of f.v){const b=find(v);if(a!==b)par[b]=a;}});
+ const r=find(faces[fi].v[0]), out=[];
+ faces.forEach((f,i)=>{if(find(f.v[0])===r)out.push(i);});
+ return out;
+}
 function floodIsland(fi){
  const v2f={};
  for(let i=0;i<faces.length;i++)for(const vi of faces[i].v)(v2f[vi]=v2f[vi]||[]).push(i);
@@ -1637,6 +1687,9 @@ cv.addEventListener('mousedown',e=>{
     rebuild();drawTex();return;}
    if(e.altKey&&hit){for(const i of floodSmooth(hit.fi))selF.add(i);
     rebuild();drawTex();return;}
+   if(selMode==='obj'){
+    if(hit)for(const i of floodObject(hit.fi))selF.add(i);
+    rebuild();drawTex();return;}
    const ch=selMode==='face'?null:(hoverEdge||pickEdgeChain(e));
    if(ch){selEdge=ch;for(const v of ch.verts)selV.add(v);}
    else if(hit&&selMode!=='edge'){const pl=floodPlane(hit.fi);for(const i of pl)selF.add(i);}
@@ -1704,7 +1757,7 @@ addEventListener('mousemove',e=>{
   drag.x=e.clientX;drag.y=e.clientY;render();return;}
  if(e.target===cv){
   hover=hitMesh(ray(e));
-  hoverEdge=(tool==='sel'&&selMode!=='face')?pickEdgeChain(e):null;
+  hoverEdge=(tool==='sel'&&selMode!=='face'&&selMode!=='obj')?pickEdgeChain(e):null;
   render();}});
 addEventListener('mouseup',()=>{stroke=null;drag=null;giz=null;});
 cv.addEventListener('wheel',e=>{
@@ -1718,8 +1771,8 @@ cv.addEventListener('wheel',e=>{
 addEventListener('resize',render);
 
 // ---- UI ----
-let selMode='auto';   // auto | face | edge - co smi plain klik oznacit
-for(const [id,mo] of [['selMA','auto'],['selMF','face'],['selME','edge']])
+let selMode='auto';   // auto | face | edge | obj - co smi plain klik oznacit
+for(const [id,mo] of [['selMA','auto'],['selMF','face'],['selME','edge'],['selMO','obj']])
  document.getElementById(id).onclick=function(){selMode=mo;
   for(const bid of ['selMA','selMF','selME'])
    document.getElementById(bid).classList.toggle('on',bid===id);
@@ -1921,6 +1974,24 @@ function deleteSel(){
  else faces=faces.filter(f=>!f.v.every(vi=>selV.has(vi)));
  selF.clear();selV.clear();buildAdj();rebuild();drawTex();}
 document.getElementById('meshDel').onclick=deleteSel;
+// Posune vyber tak, aby stred jeho obalky sedel na pocatku. DayZ item ma byt
+// vycentrovany kolem originu (geometry LOD ma autocenter=0), takze tohle je
+// posledni krok pred bake.
+function selToOrigin(){
+ const b=selBBox();
+ if(!b){alert('Nejdřív vyber (nástroj Vybrat, režim Celý objekt).');return;}
+ snap();
+ for(const vi of b.s){pts[vi][0]-=b.c[0];pts[vi][1]-=b.c[1];pts[vi][2]-=b.c[2];}
+ buildAdj();rebuild();drawTex();
+ const f=unitF();
+ alert('Posunuto o '+(-b.c[0]*f).toFixed(2)+', '+(-b.c[1]*f).toFixed(2)+', '+
+  (-b.c[2]*f).toFixed(2)+' — střed výběru je teď na (0,0,0).');}
+document.getElementById('meshOrig').onclick=selToOrigin;
+document.getElementById('selAll').onclick=()=>{
+ selF.clear();selV.clear();selEdge=null;
+ faces.forEach((_,i)=>selF.add(i));
+ rebuild();drawTex();};
+
 function mirrorSel(){
  if(!selF.size){alert('Nejdřív vyber facy (nástroj Vybrat).');return;}
  const a=mirrorAxis(), c=mirrorCoord();
@@ -2094,6 +2165,7 @@ function importP3d(buf,fname){
    faces.push({v:v,uv:[[t[0][1],t[0][2]],[t[1][1],t[1][2]],[t[2][1],t[2][2]]],m:mi});}}
  selF.clear();selV.clear();
  for(let k=f0;k<faces.length;k++)selF.add(k);   // prilozeny kus zustane vybrany
+ lastName=fname;
  refreshMats();buildAdj();rebuild();drawTex();
  let msg='Přidáno z '+fname+': '+(pts.length-base)+' bodů, '+(faces.length-f0)+
   ' trojúhelníků (LOD 1 z '+lods.length+', rozlišení '+L.res+').\nKus je vybraný — posuň ho gizmem.';
@@ -2399,6 +2471,188 @@ function flyStep(ts){
  render();
  requestAnimationFrame(flyStep);}
 // ---- SVG ikonky (bile, currentColor -> na aktivnim tlacitku cerne) ----
+// ---- UV: rozbalit a naskladat na ctverec ----
+// Port tools/uv_pack.py. Ostrovy pres sdilene hrany dokud se normaly nerozejdou
+// o vic nez uhel, projekce do roviny prumerne normaly, otoceni podle hlavni osy,
+// jedno spolecne meritko pro vsechny (rovnomerna hustota) a skyline skladani.
+// Gutter je i u hranice listu, jinak pri mipmapovani prosakne barva pres okraj.
+function uvCharts(angDeg){
+ const cosLim=Math.cos(angDeg*Math.PI/180);
+ const nf=faces.map(f=>faceNormal(f));
+ const by={};
+ faces.forEach((f,fi)=>{for(let k=0;k<3;k++){
+  const a=f.v[k],b=f.v[(k+1)%3];const key=a<b?a+'_'+b:b+'_'+a;
+  (by[key]=by[key]||[]).push(fi);}});
+ const par=faces.map((_,i)=>i);
+ const find=x=>{while(par[x]!==x){par[x]=par[par[x]];x=par[x];}return x;};
+ for(const key in by){const fl=by[key];
+  for(let i=0;i<fl.length;i++)for(let j=i+1;j<fl.length;j++){
+   const a=fl[i],b=fl[j];
+   if(dot3(nf[a],nf[b])<cosLim)continue;
+   const ra=find(a),rb=find(b);if(ra!==rb)par[ra]=rb;}}
+ const g={};faces.forEach((_,fi)=>{const r=find(fi);(g[r]=g[r]||[]).push(fi);});
+ return Object.values(g);
+}
+function uvFlatten(idx){
+ // prumerna normala vazena plochou
+ let n=[0,0,0];
+ for(const fi of idx){const f=faces[fi];
+  const a=pts[f.v[0]],b=pts[f.v[1]],c=pts[f.v[2]];
+  const cr=cross(sub3(b,a),sub3(c,a));
+  n=[n[0]+cr[0],n[1]+cr[1],n[2]+cr[2]];}
+ const ln=Math.hypot(n[0],n[1],n[2]);
+ n=ln>1e-20?[n[0]/ln,n[1]/ln,n[2]/ln]:[0,0,1];
+ const h=Math.abs(n[1])<0.9?[0,1,0]:[1,0,0];
+ let e1=norm3(cross(h,n)); const e2=cross(n,e1);
+ const vs=[...new Set(idx.flatMap(fi=>faces[fi].v))];
+ let P=vs.map(v=>[dot3(pts[v],e1),dot3(pts[v],e2)]);
+ const mx=P.reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]).map(x=>x/P.length);
+ P=P.map(p=>[p[0]-mx[0],p[1]-mx[1]]);
+ // PCA ve 2D: uhel hlavni osy z kovariance, otocit tak aby lezela vodorovne
+ let sxx=0,sxy=0,syy=0;
+ for(const p of P){sxx+=p[0]*p[0];sxy+=p[0]*p[1];syy+=p[1]*p[1];}
+ const th=0.5*Math.atan2(2*sxy,sxx-syy), ct=Math.cos(-th), st=Math.sin(-th);
+ P=P.map(p=>[p[0]*ct-p[1]*st,p[0]*st+p[1]*ct]);
+ let lo=[1e9,1e9],hi=[-1e9,-1e9];
+ for(const p of P){for(let k=0;k<2;k++){lo[k]=Math.min(lo[k],p[k]);hi[k]=Math.max(hi[k],p[k]);}}
+ const uv2={};vs.forEach((v,k)=>{uv2[v]=[P[k][0]-lo[0],P[k][1]-lo[1]];});
+ return {uv2:uv2,ext:[hi[0]-lo[0],hi[1]-lo[1]]};
+}
+function uvSkyline(sizes,W,H){
+ const ord=[...sizes.keys()].sort((a,b)=>Math.max(...sizes[b])-Math.max(...sizes[a]));
+ let shelf=[[0,0,W]];const out=new Array(sizes.length).fill(null);
+ for(const i of ord){
+  let best=null;
+  for(let rot=0;rot<2;rot++){
+   const w=rot?sizes[i][1]:sizes[i][0], h=rot?sizes[i][0]:sizes[i][1];
+   if(w>W||h>H)continue;
+   for(let si=0;si<shelf.length;si++){
+    const x=shelf[si][0]; if(x+w>W)continue;
+    let y=0,acc=0,sj=si;
+    while(sj<shelf.length&&acc<w-1e-12){y=Math.max(y,shelf[sj][1]);acc+=shelf[sj][2];sj++;}
+    if(acc<w-1e-12||y+h>H)continue;
+    if(!best||y<best[0]-1e-12||(Math.abs(y-best[0])<1e-12&&x<best[1]))best=[y,x,rot,w,h];}}
+  if(!best)return null;
+  const [y,x,rot,w,h]=best; out[i]=[x,y,rot];
+  const ns=[];
+  for(const [sx,sy,sw] of shelf){
+   if(sx+sw<=x+1e-12||sx>=x+w-1e-12){ns.push([sx,sy,sw]);continue;}
+   if(sx<x)ns.push([sx,sy,x-sx]);
+   const o0=Math.max(sx,x),o1=Math.min(sx+sw,x+w);
+   ns.push([o0,y+h,o1-o0]);
+   if(sx+sw>x+w)ns.push([x+w,sy,sx+sw-(x+w)]);}
+  ns.sort((a,b)=>a[0]-b[0]);
+  const mg=[];
+  for(const sg of ns){const L=mg[mg.length-1];
+   if(L&&Math.abs(L[1]-sg[1])<1e-12&&Math.abs(L[0]+L[2]-sg[0])<1e-12)L[2]+=sg[2];
+   else mg.push(sg.slice());}
+  shelf=mg;}
+ return out;
+}
+function uvRaster(charts,place,scale,size,pad,lab){
+ // vlastni scanline bez antialiasingu: id ostrova musi zustat presne
+ let overlap=0;
+ charts.forEach((c,ci)=>{
+  const [x,y,rot]=place[ci];
+  for(const fi of c.faces){
+   const P=faces[fi].v.map(v=>{let p=c.uv2[v].map(t=>t*scale);
+    if(rot)p=[p[1],p[0]];return [p[0]+x+pad,p[1]+y+pad];});
+   const x0=Math.max(Math.floor(Math.min(...P.map(p=>p[0]))),0);
+   const x1=Math.min(Math.ceil(Math.max(...P.map(p=>p[0])))+1,size);
+   const y0=Math.max(Math.floor(Math.min(...P.map(p=>p[1]))),0);
+   const y1=Math.min(Math.ceil(Math.max(...P.map(p=>p[1])))+1,size);
+   const e1=[P[1][0]-P[0][0],P[1][1]-P[0][1]], e2=[P[2][0]-P[0][0],P[2][1]-P[0][1]];
+   const den=e1[0]*e2[1]-e1[1]*e2[0]; if(Math.abs(den)<1e-12)continue;
+   for(let py=y0;py<y1;py++)for(let px=x0;px<x1;px++){
+    const dx=px+0.5-P[0][0], dy=py+0.5-P[0][1];
+    const a=(dx*e2[1]-dy*e2[0])/den, b=(e1[0]*dy-e1[1]*dx)/den;
+    if(a<-1e-9||b<-1e-9||a+b>1+1e-9)continue;
+    const o=py*size+px;
+    if(lab[o]&&lab[o]!==ci+1)overlap++;
+    lab[o]=ci+1;}}});
+ return overlap;
+}
+function uvGutter(lab,size,pad){
+ // pad kroku rustu; kdyz na jeden texel dosahnou dva ostrovy, gutter neplati
+ let cur=lab, bad=0;
+ for(let it=0;it<pad;it++){
+  const nx=cur.slice();
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const o=y*size+x; if(cur[o])continue;
+   let id=0,two=false;
+   for(let k=0;k<4;k++){
+    const xx=x+(k===0?-1:k===1?1:0), yy=y+(k===2?-1:k===3?1:0);
+    if(xx<0||yy<0||xx>=size||yy>=size)continue;
+    const v=cur[yy*size+xx]; if(!v)continue;
+    if(id&&v!==id)two=true; else id=v;}
+   if(two)bad++; else if(id)nx[o]=id;}
+  cur=nx;}
+ return bad;
+}
+function uvDump(){
+ if(!faces.length){alert('Scéna je prázdná.');return;}
+ const size=+document.getElementById('uvSize').value;
+ const pad=+document.getElementById('uvPad').value;
+ const ang=+document.getElementById('uvAng').value;
+ if(!confirm('Rozbalí UV celého modelu na list '+size+'×'+size+' (gutter '+pad+
+  ' px) a přepíše stávající UV.\nPůvodní atlas tím přestane platit. Zpět = Undo.\n\nPokračovat?'))return;
+ snap();
+ const groups=uvCharts(ang);
+ const charts=groups.map(g=>{const r=uvFlatten(g);return {faces:g,uv2:r.uv2,ext:r.ext};});
+ const inner=size-2*pad;
+ let lo=1e-9,hi=1e6,best=null;
+ for(let it=0;it<60;it++){
+  const s=Math.sqrt(lo*hi);
+  const sizes=charts.map(c=>[c.ext[0]*s+2*pad,c.ext[1]*s+2*pad]);
+  const pl=uvSkyline(sizes,inner,inner);
+  if(!pl)hi=s; else {lo=s;best=[s,pl,sizes];}
+  if(hi/lo<1.0005)break;}
+ if(!best){alert('Nevejde se ani při nejmenším měřítku — zvyš list.');return;}
+ let [scale,place,sizes]=best;
+ place=place.map(p=>[p[0]+pad,p[1]+pad,p[2]]);
+ // prepsat UV
+ charts.forEach((c,ci)=>{const [x,y,rot]=place[ci];
+  for(const fi of c.faces)
+   faces[fi].uv=faces[fi].v.map(v=>{let p=c.uv2[v].map(t=>t*scale);
+    if(rot)p=[p[1],p[0]];
+    return [(p[0]+x+pad)/size,(p[1]+y+pad)/size];});});
+ let outside=0;
+ for(const f of faces)for(const t of f.uv)
+  if(t[0]<0||t[0]>1||t[1]<0||t[1]>1)outside++;
+ const lab=new Int32Array(size*size);
+ const overlap=uvRaster(charts,place,scale,size,pad,lab);
+ const gut=uvGutter(lab,size,pad);
+ // obrazky
+ const mk=(wire)=>{const cv=document.createElement('canvas');cv.width=cv.height=size;
+  const g=cv.getContext('2d');
+  g.fillStyle=wire?'#0a0a0c':'#000';g.fillRect(0,0,size,size);
+  charts.forEach((c,ci)=>{const [x,y,rot]=place[ci];
+   for(const fi of c.faces){
+    const P=faces[fi].v.map(v=>{let p=c.uv2[v].map(t=>t*scale);
+     if(rot)p=[p[1],p[0]];return [p[0]+x+pad,p[1]+y+pad];});
+    g.beginPath();g.moveTo(P[0][0],P[0][1]);g.lineTo(P[1][0],P[1][1]);
+    g.lineTo(P[2][0],P[2][1]);g.closePath();
+    g.fillStyle=wire?'#96969b':'#fff';g.fill();
+    if(wire){g.strokeStyle='#46464c';g.lineWidth=1;g.stroke();}}});
+  return cv;};
+ const dl=(cv,name)=>cv.toBlob(b=>{const a=document.createElement('a');
+  a.href=URL.createObjectURL(b);a.download=name;a.click();});
+ const base=(lastName||MESH_NAME||'model').replace(/\.(p3d|json)$/i,'');
+ dl(mk(true),base+'_uv_layout.png');
+ dl(mk(false),base+'_uv_mask.png');
+ buildAdj();rebuild();drawTex();
+ const cover=sizes.reduce((s,q)=>s+q[0]*q[1],0)/(inner*inner)*100;
+ alert('Ostrovů: '+charts.length+
+  '\nMěřítko: '+scale.toFixed(0)+' texelů/m ('+(1000/scale).toFixed(3)+' mm na texel)'+
+  '\nObálky zaberou '+cover.toFixed(1)+' % použitelné plochy'+
+  '\n\nKontroly — UV mimo <0,1>: '+outside+
+  '\n  texelů pro dva ostrovy: '+overlap+
+  '\n  porušení gutteru: '+gut+
+  '\n\nStaženo: '+base+'_uv_layout.png a _uv_mask.png'+
+  '\nUV modelu je přepsané — ulož si .json k té nové textuře.');
+}
+document.getElementById('uvDump').onclick=uvDump;
+
 // ---- zasouvaci panely ----
 // Jazycek sedi na vnitrni hrane panelu, kdyz je vysunuty, a na hrane obrazovky,
 // kdyz je zasunuty. Poloha se pocita z realne geometrie panelu, protoze atlas

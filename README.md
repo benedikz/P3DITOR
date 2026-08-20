@@ -29,6 +29,24 @@ elementární tvary (kvádr, válec, koule, deska, kužel, jehlan, klín, trubka
 UV z atlasu, import/export .json, **přidání .p3d do scény**, **zrcadlení výběru
 a symetrie při sochání**, podlahová mřížka 1 cm.
 
+**UV dump z menu** — v panelu atlasu je `Rozbalit a stáhnout UV` (list / gutter /
+úhel). Je to port `tools/uv_pack.py` do JS a dává stejná čísla: na chmelových
+hlávkách 174 ostrovů, 9492 vs 9540 texelů/m (rozdíl je granularita binárního
+hledání), kontroly nulové, 555 ms. Stáhne `*_uv_layout.png` a `*_uv_mask.png`
+a **přepíše UV modelu**.
+
+**Výběr celého objektu** (`Celý objekt`) jde po blízkosti *vrcholů*, ne po
+sdílených hranách — šupiny hlávky jsou samostatné klapky, takže po hranách by
+vyšlo jen tělo (98 z 600 facet). Tolerance je vidět v UI, protože **spolehlivé to
+není vždy**: když je mezera uvnitř objektu srovnatelná s mezerou mezi objekty,
+žádná tolerance je nerozdělí. U tří hlávek je šupina 1,3 mm od svého těla
+a hlávky 5 mm od sebe → do 1 mm vyjdou samotná těla, při 2 mm se dva kusy slijí,
+při 4 mm taky. Počet vybraných facet je proto ve stavovém řádku, ať je hned
+poznat, co klik vzal. Na jednoobjektový model je jistější `Vybrat vše`.
+
+**`Výběr na (0,0,0)`** posune výběr tak, aby střed jeho obálky sedl na počátek —
+poslední krok před bake, protože geometry LOD má `autocenter=0`.
+
 **Panely jde zasunout** — jazýček s chevronem na hraně obrazovky (uprostřed
 výšky panelu). Jsou `position:fixed` a ne uvnitř panelu, protože `#ui` má
 `overflow-y:auto` a jazýček by scroloval s obsahem; polohu jim dopočítává
@@ -157,6 +175,39 @@ py mlod_edit.py bakenew out.json RPL_BeerHop.p3d 0.01
 
 600 trojúhelníků, 696 bodů, 46 × 23 × 70 mm. `TEX_PATH` v generátoru je odhad
 cesty v módu a chce zkontrolovat.
+
+### `tools/uv_pack.py` — rozbalit a naskládat UV na čtverec
+
+Model si přinese vlastní UV do hotového atlasu. Když ale chceš texturu
+**vygenerovat**, potřebuješ opačně: čistou, hustotně rovnoměrnou a naskládanou
+UV mapu na čtvercovém listu, do které se maluje.
+
+```
+py tools/uv_pack.py model.json out.json [--size=1024] [--pad=8] [--angle=40]
+```
+
+1. **ostrovy** — facy se slepí přes sdílené hrany, dokud se normály nerozejdou
+   o víc než `--angle`; rovná šupina zůstane jeden ostrov, zakřivený válec se
+   rozpadne na pásy
+2. **rozbalení** — projekce do roviny průměrné normály + otočení podle hlavní
+   osy (PCA), aby obálka byla nejmenší
+3. **hustota** — *všechny* ostrovy dostanou jedno společné měřítko metr → texel,
+   takže textura má po celém modelu stejnou hustotu; měřítko se najde binárním
+   hledáním jako největší, při kterém se to vejde
+4. **skládání** — skyline packer, ostrov smí ležet i na boku
+5. **gutter** — `--pad` texelů volno kolem každého ostrova **i u hranice listu**;
+   bez toho při mipmapování prosákne barva přes šev
+
+Nekontroluje se okem: žádné UV mimo ⟨0,1⟩, žádný texel nepatří dvěma ostrovům,
+a odstup mezi ostrovy je opravdu aspoň `--pad` (měřeno erozí masky). Že ta
+kontrola umí selhat, je ověřené — naskládáno s gutterem 1 a testováno na 8 hlásí
+109 592 porušení.
+
+Výstup: model s přepsanými UV, `*_uv_layout.png` (ostrovy + drátěný model +
+čísla) a `*_uv_mask.png` (bílé ostrovy na černé). Na kazeťákových hlávkách:
+174 ostrovů, 0,105 mm na texel, 91,8 % listu obsazeno obálkami.
+
+**Přepsáním UV přestane platit původní atlas** — nový model patří k nové textuře.
 
 ### `tools/verify_json.py` — nezávislé ověření, že se nic nezměnilo
 
