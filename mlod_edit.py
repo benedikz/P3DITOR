@@ -183,6 +183,12 @@ def _write_visual(out, pts, tris, mats):
         out.write(mat["name"].encode('ascii', 'replace')+b'\x00')
         out.write(struct.pack('<i', len(pts)+len(allf)))
         out.write(bytes(pflag)); out.write(bytes(fflag))
+    # autocenter=0 musi byt i na visual LODu, ne jen na geometry: model, ktery
+    # nesedi na pocatku (napr. horni dil drticky modelovany v zavrene pozici),
+    # by se jinak nechal pri zpracovani prostred a attachment by sedel jinde.
+    out.write(ONE); out.write(b'#Property#\x00')
+    out.write(struct.pack('<i', 128))
+    out.write(b'autocenter'.ljust(64, b'\x00')); out.write(b'0'.ljust(64, b'\x00'))
     out.write(ONE); out.write(b'#EndOfFile#\x00'); out.write(struct.pack('<i', 0))
     out.write(struct.pack('<f', 1.0))
 
