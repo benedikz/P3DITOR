@@ -11,3 +11,18 @@ grinder_nahled.png
 RPL_GrinderBody.p3d
 RPL_GrinderLid.p3d
 grinder_vnitrek.png
+
+# vygenerovane modely a UV sablony (stejne jako joint/grinder vyse)
+egg.json
+egg_uv.json
+glassbottle.json
+glassbottle_uv.json
+RPL_Egg.p3d
+RPL_GlassBottle.p3d
+*_uv_layout.png
+*_uv_mask.png
+*_uv_key.png
+*_uv_brief.md
+
+# 35 MB videa do gitu nepatri
+textures/vvv.mp4

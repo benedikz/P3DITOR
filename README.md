@@ -13,10 +13,31 @@ py mlod_edit.py bake <original.p3d> <edited.json> <out.p3d>
     # zapeče úpravy z editoru: nový visual LOD (flat normály, oboustranný shell,
     # TAGG selekce per materiál), geometry LODy převezme z originálu
 
-py mlod_edit.py bakenew <edited.json> <out.p3d> [hmotnost_kg]
+py mlod_edit.py bakenew <edited.json> <out.p3d> [hmotnost_kg] [--smooth[=60]] [--solid]
     # zcela nový model (režim od nuly): geometry LOD = kolizní kvádr z bounding
     # boxu + Component01 + #Mass# + autocenter=0
 ```
+
+### `--smooth` a `--solid` u `bakenew`
+
+**`--smooth[=60]`** slije normály přes hrany, které se lámou o méně než daný
+úhel. Bez toho má každá faca jednu jedinou normálu a **soustružená věc vypadá
+facetovaně, i kdyby měla segmentů kolik chce** — na hraně mezi dvěma segmenty
+se stínování mění skokem. Slučuje se po skupinách: facy u jednoho vrcholu se
+spojí union-findem, když je jejich úhel pod prahem, a každá skupina dá jednu
+normálu, takže **ostrá hrana zůstane ostrá**. Vejce: 618 bodů → 618 normál
+(dřív by jich bylo 1232, jedna na facu).
+
+**`--solid`** vynechá interior shell. Ten se přidával vždycky — je to obrácená
+kopie všeho, tedy dvojnásobek trojúhelníků — a u otevřené sochané skořápky má
+smysl. Uzavřené těleso (vejce, láhev) ho nepotřebuje.
+
+Pozor, `--solid` tím **poprvé v životě rozhodne o vinutí**: JSONy z editoru
+i z generátorů jsou navinuté pro editor-space a `flipX` při načtení obrací
+orientaci, takže uzavřené těleso by mělo normály dovnitř a ve hře by bylo černé.
+Se shellem to nikdo nepoznal, protože tam byly oba směry. Bake proto u `--solid`
+spočítá **znaménko objemu** (ne polohu vůči těžišti — to platí i pro nekonvexní
+těla) a když je záporné, obrátí všechny facy a napíše o tom řádek.
 
 ## Editor (HTML)
 
@@ -30,10 +51,19 @@ UV z atlasu, import/export .json, **přidání .p3d do scény**, **zrcadlení v�
 a symetrie při sochání**, podlahová mřížka 1 cm.
 
 **UV dump z menu** — v panelu atlasu je `Rozbalit a stáhnout UV` (list / gutter /
-úhel). Je to port `tools/uv_pack.py` do JS a dává stejná čísla: na chmelových
-hlávkách 174 ostrovů, 9492 vs 9540 texelů/m (rozdíl je granularita binárního
-hledání), kontroly nulové, 555 ms. Stáhne `*_uv_layout.png` a `*_uv_mask.png`
-a **přepíše UV modelu**.
+úhel). Je to **stejný algoritmus jako `tools/uv_pack.py`** (řez do disku, LSCM,
+dělení dlouhých pásů, skládání podle tvaru, hledání meze poměru stran) včetně
+všech kontrol. Stáhne `*_uv_layout.png`, `*_uv_mask.png`, `*_uv_key.png`
+a `*_uv_brief.md` a **přepíše UV modelu**. Na drtičce běží ~1 s.
+
+Sparse least squares řeší v JS **CGLS** místo scipy `lsqr`. CGLS kvadruje
+podmíněnost, takže na zamáčknutém konci jointu 600 iterací nestačilo a vyšel
+jiný tvar — je jich proto 4000, stejně jako `iter_lim` u `lsqr`. Ověřeno node
+harnessem proti Pythonu: `g_body.json` i `g_lid.json` vyjdou na desetinu texelu
+stejně (7251,2 a 7806,5 texelů/m). Na jointu se výsledek liší o jeden ostrov
+a ~3 % hustoty — dělení se rozhoduje podle prahů (poměr stran, překryv)
+a u kusu, který leží těsně na prahu, spadne každá implementace jinam. Obě
+varianty projdou všemi kontrolami, jen nejsou bit-identické.
 
 **Výběr celého objektu** (`Celý objekt`) jde po blízkosti *vrcholů*, ne po
 sdílených hranách — šupiny hlávky jsou samostatné klapky, takže po hranách by
@@ -179,35 +209,221 @@ cesty v módu a chce zkontrolovat.
 ### `tools/uv_pack.py` — rozbalit a naskládat UV na čtverec
 
 Model si přinese vlastní UV do hotového atlasu. Když ale chceš texturu
-**vygenerovat**, potřebuješ opačně: čistou, hustotně rovnoměrnou a naskládanou
-UV mapu na čtvercovém listu, do které se maluje.
+**vygenerovat** (třeba AI), potřebuješ opačně: čistou, hustotně rovnoměrnou
+a naskládanou UV mapu na čtvercovém listu, do které se maluje.
 
 ```
 py tools/uv_pack.py model.json out.json [--size=1024] [--pad=8] [--angle=40]
+                                        [--max-aspect=N] [--planar] [--no-split]
+                                        [--bbox-pack] [--no-key]
 ```
 
 1. **ostrovy** — facy se slepí přes sdílené hrany, dokud se normály nerozejdou
-   o víc než `--angle`; rovná šupina zůstane jeden ostrov, zakřivený válec se
-   rozpadne na pásy
-2. **rozbalení** — projekce do roviny průměrné normály + otočení podle hlavní
-   osy (PCA), aby obálka byla nejmenší
-3. **hustota** — *všechny* ostrovy dostanou jedno společné měřítko metr → texel,
+   o víc než `--angle`. Zakřivený povrch (bok válce) zůstane **jeden** ostrov;
+   s křivostí se vypořádá rozbalení.
+2. **řez** — ostrov musí být topologicky disk, jinak ho do roviny nesložíš.
+   Prstenec (bok válce má dva okraje) se rozstřihne po cestě mezi okraji. Řez se
+   hledá jako *cut graph*: kostra duálního grafu určí, co se nestříhá, zbytek
+   hran je šev, a slepé větve švu se oříznou. Střih se dělá zdvojením rohů
+   (union-find nad rohy facet), takže se nemusí řešit, co je „na které straně".
+3. **rozbalení** — **LSCM** (least squares conformal maps): na každý trojúhelník
+   jedna Cauchy-Riemannova podmínka, dva vrcholy přibité, zbytek nejmenší
+   čtverce. Bok válce se rozvine do obdélníku. Plochý kroužek naopak zůstane
+   kroužkem — konformně to jinak nejde a je to správně, jen to žere obálku.
+4. **dělení** — ostrov, který po rozbalení leží sám na sobě, nebo je moc dlouhý
+   a úzký, se rozpůlí a zkusí znovu. Řeže se **po čtvercích sítě** (páry
+   trojúhelníků sdílející úhlopříčku), jinak vyjde hranice zubatá — a zuby jsou
+   stabilní, vyhlazování je neodstraní, protože každý zub má dva ze tří sousedů
+   na své straně.
+5. **hustota** — *všechny* ostrovy dostanou jedno společné měřítko metr → texel,
    takže textura má po celém modelu stejnou hustotu; měřítko se najde binárním
-   hledáním jako největší, při kterém se to vejde
-4. **skládání** — skyline packer, ostrov smí ležet i na boku
-5. **gutter** — `--pad` texelů volno kolem každého ostrova **i u hranice listu**;
-   bez toho při mipmapování prosákne barva přes šev
+   hledáním jako největší, při kterém se to vejde.
+6. **skládání** — podle **skutečného tvaru**, ne podle obdélníkové obálky, takže
+   malý ostrov zaleze do díry ve velkém. Volné pozice se hledají korelací
+   obsazenosti listu s maskou ostrova přes FFT (nula = vejde se). `--bbox-pack`
+   vrátí starý skyline packer nad obálkami.
+7. **gutter** — `--pad` texelů volno kolem každého ostrova **i u hranice listu**;
+   bez toho při mipmapování prosákne barva přes šev.
+
+Dlouhý pás určuje měřítko celé textury a pod ním zůstane prázdno, rozdělený se
+skládá líp — ale každý řez je další šev. Proto se zkusí několik mezí poměru
+stran (bez dělení, 4, 2.5, 1.6) a vezme se **ta nejmenší, která je na 95 %
+nejlepší hustoty**: pár procent hustoty nestojí za hrst švů. `--max-aspect=N`
+hledání přeskočí a vynutí jednu mez.
 
 Nekontroluje se okem: žádné UV mimo ⟨0,1⟩, žádný texel nepatří dvěma ostrovům,
-a odstup mezi ostrovy je opravdu aspoň `--pad` (měřeno erozí masky). Že ta
-kontrola umí selhat, je ověřené — naskládáno s gutterem 1 a testováno na 8 hlásí
-109 592 porušení.
+**žádný ostrov neleží sám na sobě**, žádný převrácený trojúhelník, a odstup mezi
+ostrovy je opravdu aspoň `--pad` (měřeno erozí masky). Že ta kontrola umí
+selhat, je ověřené — naskládáno s gutterem 1 a testováno na 8 hlásí 109 592
+porušení.
 
-Výstup: model s přepsanými UV, `*_uv_layout.png` (ostrovy + drátěný model +
-čísla) a `*_uv_mask.png` (bílé ostrovy na černé). Na kazeťákových hlávkách:
-174 ostrovů, 0,105 mm na texel, 91,8 % listu obsazeno obálkami.
+**Kontrola „leží sám na sobě" je tam proto, že to dřív bylo rozbité a nikdo si
+toho nevšiml.** Planární projekce složí bok válce sám do sebe a stará sada
+kontrol to nechytla, protože testovala jen překryv *mezi* ostrovy. Změřeno na
+modelech v repu (`--planar --no-split --bbox-pack` = staré chování):
+
+| model | dřív | teď |
+|---|---|---|
+| `g_body.json` | 2 z 5 ostrovů přeložených, nejhorší **100 %** plochy dvakrát | 0 z 11, měřítko 7251 texelů/m, 52 % listu |
+| `g_lid.json` | 2 z 5, nejhorší **100 %** | 0 z 11, 7807 texelů/m, 54 % listu |
+| `joint4.json` | 1 ze 7, nejhorší **46 %** | 1 z 9 (0,34 %), 16 430 texelů/m, 64 % listu |
+
+Sto procent znamená, že *každý* texel toho ostrova patřil dvěma trojúhelníkům —
+na takový pás nešlo namalovat nic použitelného.
+
+Výstup:
+
+- `out.json` — model s přepsanými UV (bake přes `mlod_edit.py` funguje dál)
+- `out_uv_layout.png` — **šablona k malování**: ostrovy barevně, drátěný model,
+  čísla
+- `out_uv_mask.png` — bílé ostrovy na černé, jako maska
+- `out_uv_key.png` — tři pohledy na model obarvené **stejnými barvami jako
+  ostrovy**; podle nich se pozná, který ostrov je která část věci. Čísluje se jen
+  tam, kde je ostrov v daném pohledu opravdu vidět (přes přivrácené facy vážené
+  promítnutou plochou).
+- `out_uv_brief.md` — tabulka ostrovů (kam kouká, rozměr na listu, plocha,
+  facet) plus hustota a gutter. **Tohle se hodí AI spolu s layoutem** — z obrázku
+  samotného nepozná, že ostrov 5 je dno a ostrov 0 bok.
 
 **Přepsáním UV přestane platit původní atlas** — nový model patří k nové textuře.
+
+#### Póly: vějíř facet do jednoho bodu
+
+Soustružená věc končí **vějířem facet do jednoho bodu** (hrot vejce, dno láhve,
+kopulka víčka, ústí). Cylindrické mapování z takového vějíře udělá **řadu tenkých
+jehliček** u kraje listu — do těch se nedá nic namalovat, hustota je tam
+rozhozená a **průměrná hustota to ještě nadhodnotí**, protože jehličky žerou
+texely, které se pak počítají do průměru (autorská mapa vejce hlásila 0,084 mm
+na texel, ale tělo mělo reálně 0,12 mm).
+
+Dvě řešení, obě funkční, liší se v tom, co zachovají:
+
+1. **Kotouč ve vyhrazeném pruhu listu** (co dělají generátory) — vějíř se mapuje
+   radiálně jako kotouč s koláčovými výseky. **Zachová `u` = jedno obtočení**,
+   takže pás kolem dokola (kraslice) i etiketa na láhvi drží v jednom kuse.
+   Vejce: 3 ostrovy, 0,091 mm na texel, 82 % listu. Láhev: 5 ostrovů,
+   0,230 mm na texel, 81 % listu — a **pás s etiketou (v = 0..0,78) zůstal
+   nedotčený**, pruh na kotouče se vzal z pásu víčka.
+2. **Nechat rozbalit `uv_pack.py`** (LSCM) — z čepičky udělá kotouč sám a vyjde
+   o pár procent vyšší hustota (vejce 0,109 mm na texel), ale mapování je jiné:
+   vejce se rozpadne na 4 „pomerančové plátky", takže pás kolem dokola už se
+   nedá namalovat jako pás. Pro věci bez obtáčeného motivu (drtička, joint) je
+   tohle ta správná cesta.
+
+Jinými slovy: **pás kolem dokola je cennější než pár procent hustoty.** Kdo maluje
+kraslici nebo etiketu, chce variantu 1; kdo maluje šum a špínu, variantu 2.
+
+#### `--seam-tol=5` — kolik hustoty dát za ušetřený šev
+
+Ze všech variant se bere ta s **nejmenším počtem ostrovů**, která je ještě
+v toleranci od nejlepší hustoty. Kolik ta tolerance má být, je vlastnost
+předmětu: na láhvi jde etiketa kolem dokola a každý další šev ji přestřihne
+(`--seam-tol=15` → 4 ostrovy místo 8 za 3 % hustoty), na vejci jsou to pihy
+a šev nikdo nepozná (nech 5).
+
+#### Šev jde po meridiánu, ne klikatě
+
+Prstenec (plášť láhve, bok válce) se dá rozstřihnout kdekoliv a kostra duálního
+grafu ho střihne, kde jí to vyjde — klikatě. Když má ostrov **přesně dva
+okrajové cykly**, řez se proto nahradí **nejkratší cestou mezi nimi** (Dijkstra
+po hranách, délka v metrech), což je na soustružené věci meridián. Na láhvi to
+zvedlo hustotu z 3598 na 3832 texelů/m a zaplnění z 55 na 62 %, protože přímý
+šev dá obdélníkový ostrov, který se skládá lépe.
+
+#### Osa dělení: hledá se, protože jednoznačná není
+
+Půlí se buď podle **světové osy s největším rozpětím** (deterministické, Python
+i JS port dojdou ke stejnému řezu), nebo podle **hlavní osy z kovariance**.
+Druhá často dělí lépe (čepička vejce 9163 vs 8334 texelů/m), ale polokoule ani
+plný prstenec jednoznačnou hlavní osu **nemají** — dvě vlastní čísla jsou stejná
+a výsledek pak závisí na zaokrouhlení. Zkusí se obě a vezme se lepší; proto se
+taky na takovém tvaru může Python a JS rozejít.
+
+#### `--keep-uv` — šablona z UV, které model už má
+
+UV **nepřepisuje**: rozdělí stávající UV na ostrovy podle švů (facy patří k sobě,
+když sdílí hranu se stejnými UV na obou koncích) a udělá z nich tu samou šablonu
+a ty samé kontroly. Na to jsou dva důvody:
+
+- U některých věcí je **autorské mapování lepší než cokoliv, co vymyslí automat**.
+  Vejce je uzavřená plocha a klasická „mapa světa" (u = úhel kolem osy,
+  v = skutečná délka po obrysu) dá jeden ostrov, jeden šev na spodku a 96 %
+  listu; LSCM by ho rozřezal podél kostry vrcholů na roztřepený ostrov.
+  Stejně tak láhev chce `u` = jedno obtočení kolem osy, aby se etiketa dala
+  malovat bez zkreslení.
+- Jde to použít jako **revizi ručního mapování** — projede stejné kontroly
+  (překryv, gutter, převrácené facy, ostrov sám na sobě).
+
+V tomhle režimu je „měřítko" jen převod UV → texel, takže se hustota počítá
+zvlášť, z vyplněné plochy listu a povrchu modelu (vejce: 0,084 mm na texel).
+
+### `tools/make_bottle.py` — skleněná láhev s korunkovým víčkem
+
+    py tools/make_bottle.py glassbottle.json
+    py mlod_edit.py bakenew glassbottle.json RPL_GlassBottle.p3d 0.36 --smooth=55 --solid
+    py tools/uv_pack.py glassbottle.json glassbottle_uv.json --keep-uv
+
+1107 bodů, 2097 trojúhelníků, 63,3 × 241,7 × 63,3 mm. Silueta je z fotky
+(sodovková láhev: krátké hrdlo a **dlouhý přímý kónus** na tělo, ne pivní
+vypoulená ramena). Z fotky ale šel vyčíst jen **poměr**, ne rozměry — je
+272 × 800 px, rozmazaná a láhve se na ní dotýkají, takže automatické měření
+obrysu prosakovalo do sousedních lahví a do etikety. Absolutní rozměry proto
+drží původní `glassbottle.json`, aby se měřítko vůči jointu nezměnilo, a poměry
+se ověřily překryvem obrysu na fotku ve měřítku 3,63 px/mm (hrdlo i kónus sedí).
+
+Dvě skořápky v jednom meshi: láhev (24 segmentů) a víčko (63 = 3 na vroubek,
+aby vroubek nebyl trojúhelníkový). Vroubky jsou
+`r(uhel) = R - A*(1+cos(21*uhel))/2`, tedy 21 svislých žlábků po plášti, a
+amplituda vyhasne u kopulky — právě tam se plech ohýbá dovnitř. Ústí je
+zavřené plochým kotoučem: pod víčkem ho nikdo neuvidí.
+
+UV: **z `uv_pack.py --seam-tol=15`** — 4 ostrovy, 0,261 mm na texel, 62 % listu:
+plášť v jednom kuse s **meridiánovým švem** (etiketa se přes něj naváže) a tři
+kotouče (dno, kopulka víčka, ústí). Proti tomuhle layoutu je namalovaná
+`textures/bottle_zlutazgrynda_co.png`, ostrov po ostrovu.
+
+Generátor sám umí i cylindrické mapování s kotouči pólů (pás těla `v = 0..0,78`,
+pás víčka, kotouče v `v = 0,855..1,0`) — hodí se, když by etiketa musela sedět
+na obtočení přesně; `uv_pack.py --keep-uv` z něj udělá šablonu. Do hry jde
+varianta z LSCM.
+
+### `tools/make_egg.py` — slepičí vejce
+
+    py tools/make_egg.py egg.json [--poles=band]
+    py mlod_edit.py bakenew egg.json RPL_Egg.p3d 0.058 --smooth=70 --solid
+    py tools/uv_pack.py egg.json egg_uv.json --keep-uv
+
+618 bodů, 1232 trojúhelníků, 57 × 43,5 mm, 55,7 cm³ (skutečné vejce téhle
+velikosti má ~56,5 cm³, 58 g). Nejširší místo **není v půlce** — leží na 43 %
+délky od tupého konce, a právě tím vejce vypadá jako vejce a ne jako citron.
+Profil jsou proto dvě různé poloviny elipsoidu, které se v nejširším místě
+potkají s vodorovnou tečnou (dR/dz = 0 z obou stran), takže přechod není vidět.
+Exponent je 0,48 na tupém konci (o kousek plnější než elipsa) a 0,52 na
+špičatém — čistá elipsa má tupý konec příliš ostrý.
+
+Na skořápce není žádná geometrie navíc: všechny pihy patří textuře. Bake **musí**
+být s `--smooth`, jinak je vejce facetované ať má segmentů kolik chce.
+
+UV: **mapa světa + dva kotouče na hroty**, 3 ostrovy, 0,091 mm na texel,
+82 % listu. `u` je jedno obtočení, takže **pás kolem dokola (kraslice) drží
+v jednom kuse**; hroty jsou kotouče v pruhu `v = 0,88..1,0`, ne jehličky.
+Tady se LSCM z `uv_pack.py` **nepoužívá** — rozpadl by vejce na čtyři plátky
+a pás kolem dokola by se nedal namalovat jako pás (viz „Póly" u `uv_pack.py`).
+`--poles=band` vrátí původní mapu bez kotoučů.
+
+### `tools/refit_egg_uv.py` — přepočet textury na nové UV
+
+Textury vejce namalované proti staré mapě světa (`textures/egg_kraslice_*`,
+`egg_white`, `egg_orange`, `egg_dirty`) sedí na nové UV po přepočtu:
+
+    py tools/refit_egg_uv.py textures/egg_kraslice_01_co.png ...
+
+Pás se svisle stlačí na 88 %, takže motiv kolem dokola zůstane na stejném místě
+na vejci, a **kotouče hrotů se dopočítají radiálním resamplem z toho samého
+pásu jehlicek** — obsah hrotu se zachová, jen přestane být rozmazaný. Zbytek
+vyhrazeného pruhu se vyplní průměrnou barvou skořápky u příslušného pólu, aby
+při mipmapování neprosákla černá. Originály se odkládají do
+`textures/_pre_uvfix/`.
 
 ### `tools/verify_json.py` — nezávislé ověření, že se nic nezměnilo
 
