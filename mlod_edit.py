@@ -7,7 +7,11 @@ Pouziti:
   py mlod_edit.py bake <original.p3d> <edited.json> <out.p3d>
       - nahradi visual LOD editovanym meshem (flat normaly, +interior shell,
         TAGG selekce per material), geometry LODy prevezme z originalu
-  py mlod_edit.py bakenew <edited.json> <out.p3d> [hmotnost_kg]
+  py mlod_edit.py bakenew <edited.json> <out.p3d> [hmotnost_kg] [--smooth[=60]] [--solid]
+    # --smooth: normaly slite pres hrany do daneho uhlu (soustruzene veci jinak
+    #           vypadaji facetovane at maji segmentu kolik chce)
+    # --solid:  bez interior shellu (uzavrene teleso ho nepotrebuje, je to
+    #           dvojnasobek trojuhelniku)
       - novy model od nuly: geometry LOD = kolizni kvadr z bounding boxu,
         autocenter=0, Component01+#Mass#
 
@@ -129,24 +133,117 @@ def _load_mesh(json_path):
     return pts, tris, mats
 
 
-def _write_visual(out, pts, tris, mats):
-    """Visual LOD: flat normaly + interior shell + TAGG selekce per material."""
-    norms = []
-    faces = []
+def _face_normals(pts, tris):
+    out = []
     for t in tris:
         a, b, c = (pts[t["v"][k]] for k in range(3))
         nx = (b[1]-a[1])*(c[2]-a[2]) - (b[2]-a[2])*(c[1]-a[1])
         ny = (b[2]-a[2])*(c[0]-a[0]) - (b[0]-a[0])*(c[2]-a[2])
         nz = (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])
-        l = math.sqrt(nx*nx+ny*ny+nz*nz) or 1.0
-        ni = len(norms); norms.append((nx/l, ny/l, nz/l))
-        faces.append((t["v"], [ni]*3, t["uv"], t.get("m", 0)))
+        l = math.sqrt(nx*nx+ny*ny+nz*nz)
+        out.append((nx, ny, nz, l))          # nenormalizovana = vazena plochou
+    return out
+
+
+def _smooth_normals(pts, tris, fn, deg):
+    """Normala na ROH facy, slita pres facy, ktere se u toho vrcholu lisi o
+    mensi uhel nez deg. Ostra hrana tedy zustane ostra, kulate zustane kulate.
+
+    Bez tohohle ma kazda faca svou jedinou normalu a soustruzeny predmet
+    (lahev, vajicko) vypada facetovane at ma segmentu kolik chce - hrana mezi
+    dvema segmenty je vzdycky videt, protoze se na ni skokem meni stineni.
+    Slucuje se po skupinach: facy u jednoho vrcholu se spoji do skupin
+    union-findem, kdyz je jejich uhel pod prahem, a kazda skupina da jednu
+    normalu. Prah 180 stupnu = uplne hladke, 0 = jako driv.
+    """
+    lim = math.cos(math.radians(deg))
+    at = {}                                  # vrchol -> [(face, roh)]
+    for fi, t in enumerate(tris):
+        for k in range(3):
+            at.setdefault(t["v"][k], []).append((fi, k))
+    corner = {}
+    for v, lst in at.items():
+        m = len(lst)
+        par = list(range(m))
+
+        def find(x):
+            while par[x] != x:
+                par[x] = par[par[x]]
+                x = par[x]
+            return x
+
+        unit = []
+        for (fi, _k) in lst:
+            nx, ny, nz, l = fn[fi]
+            unit.append((nx/l, ny/l, nz/l) if l else (0.0, 1.0, 0.0))
+        for i in range(m):
+            for j in range(i+1, m):
+                d = sum(unit[i][q]*unit[j][q] for q in range(3))
+                if d >= lim:
+                    ri, rj = find(i), find(j)
+                    if ri != rj:
+                        par[ri] = rj
+        acc = {}
+        for i, (fi, _k) in enumerate(lst):
+            r = find(i)
+            nx, ny, nz, _l = fn[fi]
+            a = acc.setdefault(r, [0.0, 0.0, 0.0])
+            a[0] += nx; a[1] += ny; a[2] += nz
+        for i, (fi, k) in enumerate(lst):
+            a = acc[find(i)]
+            l = math.sqrt(a[0]**2 + a[1]**2 + a[2]**2)
+            corner[(fi, k)] = (a[0]/l, a[1]/l, a[2]/l) if l else unit[i]
+    return corner
+
+
+def _write_visual(out, pts, tris, mats, smooth=0.0, inner_shell=True):
+    """Visual LOD: normaly (ploche nebo slite), volitelny interior shell,
+    TAGG selekce per material."""
+    if not inner_shell:
+        # Bez interior shellu zacne poprve v zivote rozhodovat vinuti: JSONy z
+        # editoru (i generatoru) jsou navinute pro editor-space a flipX pri
+        # nacteni obraci orientaci, takze uzavrene teleso by melo normaly
+        # DOVNITR a ve hre by bylo cerne. Se shellem to nikdo nepoznal, protoze
+        # tam byly oba smery. Test je znamenko objemu, ne poloha vuci teziste -
+        # to plati i pro nekonvexni telo.
+        vol = 0.0
+        for t in tris:
+            a, b, c = (pts[t["v"][k]] for k in range(3))
+            vol += (a[0]*(b[1]*c[2]-b[2]*c[1]) - a[1]*(b[0]*c[2]-b[2]*c[0])
+                    + a[2]*(b[0]*c[1]-b[1]*c[0])) / 6.0
+        if vol < 0:
+            print("  (--solid: vinuti bylo naruby, obracim %d facet; objem %.2f cm3)"
+                  % (len(tris), -vol*1e6))
+            tris = [{"v": [t["v"][0], t["v"][2], t["v"][1]],
+                     "uv": [t["uv"][0], t["uv"][2], t["uv"][1]],
+                     "m": t.get("m", 0)} for t in tris]
+    fn = _face_normals(pts, tris)
+    sm = _smooth_normals(pts, tris, fn, smooth) if smooth > 0 else None
+    norms = []
+    faces = []
+    cache = {}
+    for fi, t in enumerate(tris):
+        nx, ny, nz, l = fn[fi]
+        l = l or 1.0
+        if sm is None:
+            ni = len(norms); norms.append((nx/l, ny/l, nz/l))
+            nidx = [ni]*3
+        else:
+            nidx = []
+            for k in range(3):
+                key = tuple(round(q, 6) for q in sm[(fi, k)])
+                if key not in cache:
+                    cache[key] = len(norms); norms.append(sm[(fi, k)])
+                nidx.append(cache[key])
+        faces.append((t["v"], nidx, t["uv"], t.get("m", 0)))
     inner = []
-    for (idx, nidx, uv, mi) in faces:
-        ni = len(norms)
-        n = norms[nidx[0]]
-        norms.append((-n[0], -n[1], -n[2]))
-        inner.append((list(reversed(idx)), [ni]*3, list(reversed(uv)), mi))
+    if inner_shell:
+        for (idx, nidx, uv, mi) in faces:
+            rev = []
+            for ni in reversed(nidx):
+                n = norms[ni]
+                rev.append(len(norms)); norms.append((-n[0], -n[1], -n[2]))
+            inner.append((list(reversed(idx)), rev, list(reversed(uv)), mi))
     allf = faces + inner
     out.write(b'P3DM'); out.write(struct.pack('<ii', 28, 256))
     out.write(struct.pack('<iii', len(pts), len(norms), len(allf)))
@@ -207,7 +304,7 @@ def cmd_bake(p3d_path, json_path, out_path):
           % (len(pts), len(tris), len(mats), out_path, len(out.getvalue())))
 
 
-def cmd_bakenew(json_path, out_path, mass=3.0):
+def cmd_bakenew(json_path, out_path, mass=3.0, smooth=0.0, inner_shell=True):
     pts, tris, mats = _load_mesh(json_path)
     xs = [p[0] for p in pts]; ys = [p[1] for p in pts]; zs = [p[2] for p in pts]
     x0, x1, y0, y1, z0, z1 = min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)
@@ -216,7 +313,7 @@ def cmd_bakenew(json_path, out_path, mass=3.0):
     bq = [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
     out = io.BytesIO()
     out.write(b'MLOD'); out.write(struct.pack('<i', 257)); out.write(struct.pack('<i', 3))
-    _write_visual(out, pts, tris, mats)
+    _write_visual(out, pts, tris, mats, smooth, inner_shell)
     def geo_lod(res, geom):
         out.write(b'P3DM'); out.write(struct.pack('<ii', 28, 256))
         out.write(struct.pack('<iii', 8, 6, 6))
@@ -605,7 +702,12 @@ HTML = r"""<!DOCTYPE html>
    &middot; úhel
    <select id="uvAng" style="width:60px;display:inline-block;padding:2px 4px">
     <option>25</option><option selected>40</option><option>55</option>
-    <option>70</option></select>&deg;</div>
+    <option>70</option></select>&deg;
+   &middot; za šev dám
+   <select id="uvSeamTol" style="width:56px;display:inline-block;padding:2px 4px"
+    title="Kolik % hustoty jsi ochoten dát za menší počet švů. Etiketa kolem dokola = víc (15), pihy na vejci = nech 5.">
+    <option>0</option><option selected>5</option><option>15</option>
+    <option>30</option></select> %</div>
   <button id="uvDump">Rozbalit a stáhnout UV</button>
   <div class="hint" style="max-width:420px">
    Kolečko zoom &middot; <kbd>RMB</kbd> posun &middot; <kbd>LMB</kbd> maluje výběr (zelený)
@@ -2679,187 +2781,796 @@ function dzConfirm(m,t){return dlgOpen('confirm',m,t).then(v=>v===true);}
 function dzPrompt(m,def,t){return dlgOpen('prompt',m,t,def);}
 
 // ---- UV: rozbalit a naskladat na ctverec ----
-// Port tools/uv_pack.py. Ostrovy pres sdilene hrany dokud se normaly nerozejdou
-// o vic nez uhel, projekce do roviny prumerne normaly, otoceni podle hlavni osy,
-// jedno spolecne meritko pro vsechny (rovnomerna hustota) a skyline skladani.
-// Gutter je i u hranice listu, jinak pri mipmapovani prosakne barva pres okraj.
-function uvCharts(angDeg){
- const cosLim=Math.cos(angDeg*Math.PI/180);
- const nf=faces.map(f=>faceNormal(f));
- const by={};
- faces.forEach((f,fi)=>{for(let k=0;k<3;k++){
-  const a=f.v[k],b=f.v[(k+1)%3];const key=a<b?a+'_'+b:b+'_'+a;
-  (by[key]=by[key]||[]).push(fi);}});
- const par=faces.map((_,i)=>i);
- const find=x=>{while(par[x]!==x){par[x]=par[par[x]];x=par[x];}return x;};
- for(const key in by){const fl=by[key];
-  for(let i=0;i<fl.length;i++)for(let j=i+1;j<fl.length;j++){
-   const a=fl[i],b=fl[j];
-   if(dot3(nf[a],nf[b])<cosLim)continue;
-   const ra=find(a),rb=find(b);if(ra!==rb)par[ra]=rb;}}
- const g={};faces.forEach((_,fi)=>{const r=find(fi);(g[r]=g[r]||[]).push(fi);});
- return Object.values(g);
+// Port tools/uv_pack.py, cislo za cislo (overeno node harnessem proti Pythonu).
+// Ostrovy pres sdilene hrany dokud se normaly nerozejdou o vic nez uhel, rez do
+// disku (cut graph), rozbaleni pres LSCM, deleni dlouhych a prekryvajicich se
+// ostrovu, jedno spolecne meritko pro vsechny (rovnomerna hustota) a skladani
+// podle skutecneho tvaru. Gutter je i u hranice listu, jinak pri mipmapovani
+// prosakne barva pres okraj.
+//
+// POZOR: puvodni verze rozbalovala planarni projekci do roviny prumerne normaly.
+// To u zakriveneho povrchu slozi bok valce sam do sebe a stara sada kontrol to
+// nechytla, protoze merila jen prekryv MEZI ostrovy. Proto je tu uvSelfOverlap.
+
+function uvEdgeKey(a, b) { return a < b ? a + '_' + b : b + '_' + a; }
+
+function uvEdgeMap(idx) {
+ const by = new Map();
+ for (const fi of idx) { const f = faces[fi];
+  for (let k = 0; k < 3; k++) {
+   const key = uvEdgeKey(f.v[k], f.v[(k + 1) % 3]);
+   const l = by.get(key); if (l) l.push(fi); else by.set(key, [fi]); } }
+ return by;
 }
-function uvFlatten(idx){
- // prumerna normala vazena plochou
- let n=[0,0,0];
- for(const fi of idx){const f=faces[fi];
-  const a=pts[f.v[0]],b=pts[f.v[1]],c=pts[f.v[2]];
-  const cr=cross(sub3(b,a),sub3(c,a));
-  n=[n[0]+cr[0],n[1]+cr[1],n[2]+cr[2]];}
- const ln=Math.hypot(n[0],n[1],n[2]);
- n=ln>1e-20?[n[0]/ln,n[1]/ln,n[2]/ln]:[0,0,1];
- const h=Math.abs(n[1])<0.9?[0,1,0]:[1,0,0];
- let e1=norm3(cross(h,n)); const e2=cross(n,e1);
- const vs=[...new Set(idx.flatMap(fi=>faces[fi].v))];
- let P=vs.map(v=>[dot3(pts[v],e1),dot3(pts[v],e2)]);
- const mx=P.reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]).map(x=>x/P.length);
- P=P.map(p=>[p[0]-mx[0],p[1]-mx[1]]);
- // PCA ve 2D: uhel hlavni osy z kovariance, otocit tak aby lezela vodorovne
- let sxx=0,sxy=0,syy=0;
- for(const p of P){sxx+=p[0]*p[0];sxy+=p[0]*p[1];syy+=p[1]*p[1];}
- const th=0.5*Math.atan2(2*sxy,sxx-syy), ct=Math.cos(-th), st=Math.sin(-th);
- P=P.map(p=>[p[0]*ct-p[1]*st,p[0]*st+p[1]*ct]);
- let lo=[1e9,1e9],hi=[-1e9,-1e9];
- for(const p of P){for(let k=0;k<2;k++){lo[k]=Math.min(lo[k],p[k]);hi[k]=Math.max(hi[k],p[k]);}}
- const uv2={};vs.forEach((v,k)=>{uv2[v]=[P[k][0]-lo[0],P[k][1]-lo[1]];});
- return {uv2:uv2,ext:[hi[0]-lo[0],hi[1]-lo[1]]};
+
+function uvCharts(angDeg) {
+ const cosLim = Math.cos(angDeg * Math.PI / 180);
+ const nf = faces.map(f => faceNormal(f));
+ const by = uvEdgeMap(faces.map((_, i) => i));
+ const par = faces.map((_, i) => i);
+ const find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+ for (const fl of by.values())
+  for (let i = 0; i < fl.length; i++) for (let j = i + 1; j < fl.length; j++) {
+   const a = fl[i], b = fl[j];
+   if (dot3(nf[a], nf[b]) < cosLim) continue;
+   const ra = find(a), rb = find(b); if (ra !== rb) par[ra] = rb; }
+ const g = new Map();
+ faces.forEach((_, fi) => { const r = find(fi);
+  const l = g.get(r); if (l) l.push(fi); else g.set(r, [fi]); });
+ return [...g.values()];
 }
-function uvSkyline(sizes,W,H){
- const ord=[...sizes.keys()].sort((a,b)=>Math.max(...sizes[b])-Math.max(...sizes[a]));
- let shelf=[[0,0,W]];const out=new Array(sizes.length).fill(null);
- for(const i of ord){
-  let best=null;
-  for(let rot=0;rot<2;rot++){
-   const w=rot?sizes[i][1]:sizes[i][0], h=rot?sizes[i][0]:sizes[i][1];
-   if(w>W||h>H)continue;
-   for(let si=0;si<shelf.length;si++){
-    const x=shelf[si][0]; if(x+w>W)continue;
-    let y=0,acc=0,sj=si;
-    while(sj<shelf.length&&acc<w-1e-12){y=Math.max(y,shelf[sj][1]);acc+=shelf[sj][2];sj++;}
-    if(acc<w-1e-12||y+h>H)continue;
-    if(!best||y<best[0]-1e-12||(Math.abs(y-best[0])<1e-12&&x<best[1]))best=[y,x,rot,w,h];}}
-  if(!best)return null;
-  const [y,x,rot,w,h]=best; out[i]=[x,y,rot];
-  const ns=[];
-  for(const [sx,sy,sw] of shelf){
-   if(sx+sw<=x+1e-12||sx>=x+w-1e-12){ns.push([sx,sy,sw]);continue;}
-   if(sx<x)ns.push([sx,sy,x-sx]);
-   const o0=Math.max(sx,x),o1=Math.min(sx+sw,x+w);
-   ns.push([o0,y+h,o1-o0]);
-   if(sx+sw>x+w)ns.push([x+w,sy,sx+sw-(x+w)]);}
-  ns.sort((a,b)=>a[0]-b[0]);
-  const mg=[];
-  for(const sg of ns){const L=mg[mg.length-1];
-   if(L&&Math.abs(L[1]-sg[1])<1e-12&&Math.abs(L[0]+L[2]-sg[0])<1e-12)L[2]+=sg[2];
-   else mg.push(sg.slice());}
-  shelf=mg;}
+
+function uvBoundaryLoops(bnd) {
+ const adj = new Map();
+ for (const key of bnd) { const [a, b] = key.split('_');
+  for (const [x, y] of [[a, b], [b, a]]) {
+   const l = adj.get(x); if (l) l.push(y); else adj.set(x, [y]); } }
+ const seen = new Set(), out = [];
+ for (const v of adj.keys()) {
+  if (seen.has(v)) continue;
+  const comp = new Set(), q = [v]; seen.add(v);
+  while (q.length) { const x = q.shift(); comp.add(x);
+   for (const y of adj.get(x) || []) if (!seen.has(y)) { seen.add(y); q.push(y); } }
+  out.push(comp); }
  return out;
 }
-function uvRaster(charts,place,scale,size,pad,lab){
- // vlastni scanline bez antialiasingu: id ostrova musi zustat presne
- let overlap=0;
- charts.forEach((c,ci)=>{
-  const [x,y,rot]=place[ci];
-  for(const fi of c.faces){
-   const P=faces[fi].v.map(v=>{let p=c.uv2[v].map(t=>t*scale);
-    if(rot)p=[p[1],p[0]];return [p[0]+x+pad,p[1]+y+pad];});
-   const x0=Math.max(Math.floor(Math.min(...P.map(p=>p[0]))),0);
-   const x1=Math.min(Math.ceil(Math.max(...P.map(p=>p[0])))+1,size);
-   const y0=Math.max(Math.floor(Math.min(...P.map(p=>p[1]))),0);
-   const y1=Math.min(Math.ceil(Math.max(...P.map(p=>p[1])))+1,size);
-   const e1=[P[1][0]-P[0][0],P[1][1]-P[0][1]], e2=[P[2][0]-P[0][0],P[2][1]-P[0][1]];
-   const den=e1[0]*e2[1]-e1[1]*e2[0]; if(Math.abs(den)<1e-12)continue;
-   for(let py=y0;py<y1;py++)for(let px=x0;px<x1;px++){
-    const dx=px+0.5-P[0][0], dy=py+0.5-P[0][1];
-    const a=(dx*e2[1]-dy*e2[0])/den, b=(e1[0]*dy-e1[1]*dx)/den;
-    if(a<-1e-9||b<-1e-9||a+b>1+1e-9)continue;
-    const o=py*size+px;
-    if(lab[o]&&lab[o]!==ci+1)overlap++;
-    lab[o]=ci+1;}}});
+
+// Nejkratsi cesta po hranach z jednoho okraje na druhy -> mnozina hran.
+// Dijkstra bez haldy: ostrov je maly, hledat minimum linearne staci.
+function uvShortestLink(by, loopA, loopB) {
+ const adj = new Map();
+ for (const key of by.keys()) { const [a, b] = key.split('_');
+  const w = Math.hypot(pts[+a][0] - pts[+b][0], pts[+a][1] - pts[+b][1],
+                       pts[+a][2] - pts[+b][2]);
+  for (const [x, y] of [[a, b], [b, a]]) {
+   const l = adj.get(x); if (l) l.push([y, w]); else adj.set(x, [[y, w]]); } }
+ const dist = new Map(), prev = new Map(), done = new Set();
+ for (const v of loopA) dist.set(v, 0);
+ let end = null;
+ for (;;) {
+  let best = null, bd = Infinity;
+  for (const [v, dv] of dist) if (!done.has(v) && dv < bd) { bd = dv; best = v; }
+  if (best === null) break;
+  done.add(best);
+  if (loopB.has(best)) { end = best; break; }
+  for (const [w, l] of adj.get(best) || []) {
+   const nd = bd + l;
+   if (nd < (dist.has(w) ? dist.get(w) : Infinity) - 1e-15) {
+    dist.set(w, nd); prev.set(w, best); } } }
+ if (end === null) return null;
+ const out = new Set();
+ let v = end;
+ while (prev.has(v)) { const u = prev.get(v);
+  out.add(+u < +v ? u + '_' + v : v + '_' + u); v = u; }
+ return out;
+}
+
+// Hrany, po kterych se ostrov rozstrihne, aby z nej byl topologicky disk.
+// Kostra dualniho grafu urcuje, co se NEstriha; zbytek je sev a slepe vetve
+// svu se orizou. Prstenec (bok valce) tak dostane jednu cestu mezi okraji.
+function uvCutSet(idx) {
+ const by = uvEdgeMap(idx);
+ const bnd = new Set(), adj = new Map();
+ for (const [key, fl] of by) {
+  if (fl.length === 1) bnd.add(key);
+  else if (fl.length === 2) {
+   for (const [a, b] of [[0, 1], [1, 0]]) {
+    const l = adj.get(fl[a]); const e = [fl[b], key];
+    if (l) l.push(e); else adj.set(fl[a], [e]); } } }
+ const tree = new Set(), seen = new Set();
+ for (const seed of idx) {
+  if (seen.has(seed)) continue;
+  seen.add(seed); const q = [seed];
+  while (q.length) { const f = q.shift();
+   for (const [g, key] of (adj.get(f) || []))
+    if (!seen.has(g)) { seen.add(g); tree.add(key); q.push(g); } } }
+ const cut = new Set([...by.keys()].filter(k => !tree.has(k)));
+
+ // Prstenec (plast lahve, bok valce) se da rozstrihnout kdekoliv a kostra
+ // dualniho grafu ho strihne, kde ji to vyjde, tedy klikate. Na soustruzene
+ // veci ma byt sev meridian, jinak se etiketa pres nej neda navazat: kdyz ma
+ // ostrov presne dva okrajove cykly, nahradi se rez nejkratsi cestou mezi nimi.
+ const loops = uvBoundaryLoops(bnd);
+ if (loops.length === 2) {
+  const path = uvShortestLink(by, loops[0], loops[1]);
+  if (path) { for (const k of bnd) path.add(k); return { cut: path, by: by }; }
+ }
+
+ // Uzavrena plocha (cele vajicko, lahev) nema okraj, o ktery by se rez
+ // zachytil - prorezavani by sezralo cely rez a zbyla by zavrena plocha,
+ // kterou LSCM slozi sam do sebe.
+ if (!bnd.size) return { cut: cut, by: by };
+ const deg = new Map();
+ const bump = (v, d) => deg.set(v, (deg.get(v) || 0) + d);
+ for (const key of cut) { const [a, b] = key.split('_'); bump(a, 1); bump(b, 1); }
+ const bv = new Set(); for (const key of bnd) for (const v of key.split('_')) bv.add(v);
+ let changed = true;
+ while (changed) { changed = false;              // oriznout slepe vetve svu
+  for (const key of [...cut].sort()) {
+   // hrana uz smazana v tomhle pruchodu by jinak ubrala stupen podruhe
+   if (!cut.has(key) || bnd.has(key)) continue;
+   const vs = key.split('_');
+   for (const v of vs) if (deg.get(v) === 1 && !bv.has(v)) {
+    cut.delete(key); bump(vs[0], -1); bump(vs[1], -1); changed = true; break; } } }
+ return { cut: cut, by: by };
+}
+
+// (face,roh) -> index UV vrcholu. Pres neprestrizene hrany se rohy slepi, takze
+// se nemusi resit, co je "na ktere strane" rezu.
+function uvWedges(idx, cut, by) {
+ const slot = new Map();
+ for (const fi of idx) for (let k = 0; k < 3; k++) slot.set(fi * 3 + k, slot.size);
+ const par = new Int32Array(slot.size);
+ for (let i = 0; i < par.length; i++) par[i] = i;
+ const find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+ const corner = new Map();
+ for (const fi of idx) for (let k = 0; k < 3; k++) corner.set(fi + '_' + faces[fi].v[k], k);
+ for (const [key, fl] of by) {
+  if (cut.has(key) || fl.length !== 2) continue;
+  for (const v of key.split('_')) {
+   const a = find(slot.get(fl[0] * 3 + corner.get(fl[0] + '_' + v)));
+   const b = find(slot.get(fl[1] * 3 + corner.get(fl[1] + '_' + v)));
+   if (a !== b) par[a] = b; } }
+ const remap = new Map(), wid = new Map();
+ for (const [key, s] of slot) { const r = find(s);
+  if (!remap.has(r)) remap.set(r, remap.size);
+  wid.set(key, remap.get(r)); }
+ return { wid: wid, n: remap.size };
+}
+
+// LSCM: na kazdy trojuhelnik jedna Cauchy-Riemannova podminka
+// (sum_j W_j*u_j = 0, W = hrany v lokalni rovine), rozepsana na dve realne
+// rovnice a vazena 1/sqrt(2*plocha). Dva vrcholy se pribiji, zbytek dopocitaji
+// nejmensi ctverce pres CGLS - bez pribiti by resenim bylo "vse v jednom bode".
+function uvLSCM(idx, wid, nv) {
+ const rw = [], cl = [], vl = []; let rows = 0;
+ const pinPos = new Array(nv).fill(null);
+ // dva nejvzdalenejsi vrcholy
+ const vpos = new Array(nv);
+ for (const fi of idx) for (let k = 0; k < 3; k++) vpos[wid.get(fi * 3 + k)] = pts[faces[fi].v[k]];
+ let c = [0, 0, 0];
+ for (const p of vpos) { c = [c[0] + p[0] / nv, c[1] + p[1] / nv, c[2] + p[2] / nv]; }
+ const far = (from) => { let bi = 0, bd = -1;
+  for (let i = 0; i < nv; i++) { const d = (vpos[i][0] - from[0]) ** 2 +
+   (vpos[i][1] - from[1]) ** 2 + (vpos[i][2] - from[2]) ** 2;
+   if (d > bd) { bd = d; bi = i; } } return bi; };
+ const i0 = far(c), i1 = far(vpos[i0]);
+ if (i0 === i1) return null;
+ const dist = Math.hypot(vpos[i1][0] - vpos[i0][0], vpos[i1][1] - vpos[i0][1],
+                         vpos[i1][2] - vpos[i0][2]);
+ pinPos[i0] = [0, 0]; pinPos[i1] = [dist, 0];
+ const freeIx = new Int32Array(nv).fill(-1); let nf = 0;
+ for (let i = 0; i < nv; i++) if (!pinPos[i]) freeIx[i] = nf++;
+ if (!nf) return null;
+ const bAcc = [];
+ for (const fi of idx) {
+  const f = faces[fi], a = pts[f.v[0]], b = pts[f.v[1]], d = pts[f.v[2]];
+  const e1v = sub3(b, a), L = Math.hypot(e1v[0], e1v[1], e1v[2]);
+  const nn = cross(e1v, sub3(d, a)), ln = Math.hypot(nn[0], nn[1], nn[2]);
+  if (L < 1e-12 || ln < 1e-16) continue;
+  const e1 = [e1v[0] / L, e1v[1] / L, e1v[2] / L];
+  const e2 = cross([nn[0] / ln, nn[1] / ln, nn[2] / ln], e1);
+  const q = sub3(d, a);
+  const loc = [[0, 0], [L, 0], [dot3(q, e1), dot3(q, e2)]];
+  const W = [[loc[2][0] - loc[1][0], loc[2][1] - loc[1][1]],
+             [loc[0][0] - loc[2][0], loc[0][1] - loc[2][1]],
+             [loc[1][0] - loc[0][0], loc[1][1] - loc[0][1]]];
+  const w = 1 / Math.sqrt(ln);
+  const r0 = rows, r1 = rows + 1; rows += 2;
+  bAcc[r0] = bAcc[r0] || 0; bAcc[r1] = bAcc[r1] || 0;
+  for (let k = 0; k < 3; k++) {
+   const j = wid.get(fi * 3 + k), pp = pinPos[j];
+   const vs = [[r0, 0, W[k][0] * w], [r0, 1, -W[k][1] * w],
+               [r1, 0, W[k][1] * w], [r1, 1, W[k][0] * w]];
+   for (const [r, comp, val] of vs) {
+    if (pp) bAcc[r] -= val * pp[comp];
+    else { rw.push(r); cl.push(freeIx[j] + comp * nf); vl.push(val); } } } }
+ if (rows < 4) return null;
+ const b = new Float64Array(rows);
+ for (let r = 0; r < rows; r++) b[r] = bAcc[r] || 0;
+ const N = 2 * nf, nz = vl.length;
+ const R = Int32Array.from(rw), C = Int32Array.from(cl), V = Float64Array.from(vl);
+ const mul = (x, out) => { out.fill(0);
+  for (let i = 0; i < nz; i++) out[R[i]] += V[i] * x[C[i]]; return out; };
+ const mulT = (y, out) => { out.fill(0);
+  for (let i = 0; i < nz; i++) out[C[i]] += V[i] * y[R[i]]; return out; };
+ // CGLS
+ const x = new Float64Array(N), r = Float64Array.from(b), s = new Float64Array(N);
+ const p = new Float64Array(N), q = new Float64Array(rows), t = new Float64Array(rows);
+ mulT(r, s); p.set(s);
+ let g0 = s.reduce((a, v) => a + v * v, 0), g = g0;
+ if (!(g0 > 0)) return null;
+ // CGLS resi normalni rovnice, takze kvadruje podminenost - na zamackanem
+ // konci jointu 600 iteraci nestacilo a vysel jiny (spatny) tvar nez scipy.
+ // Iteraci je proto stejne jako iter_lim u lsqr v Pythonu.
+ for (let it = 0; it < 4000 && g > 1e-26 * g0; it++) {
+  mul(p, q);
+  const qq = q.reduce((a, v) => a + v * v, 0);
+  if (!(qq > 0)) break;
+  const al = g / qq;
+  for (let i = 0; i < N; i++) x[i] += al * p[i];
+  for (let i = 0; i < rows; i++) r[i] -= al * q[i];
+  mulT(r, s);
+  const gn = s.reduce((a, v) => a + v * v, 0), be = gn / g;
+  for (let i = 0; i < N; i++) p[i] = s[i] + be * p[i];
+  g = gn; }
+ const uv = new Array(nv);
+ for (let i = 0; i < nv; i++) uv[i] = pinPos[i] ? pinPos[i].slice()
+  : [x[freeIx[i]], x[freeIx[i] + nf]];
+ for (const p2 of uv) if (!isFinite(p2[0]) || !isFinite(p2[1])) return null;
+ return uv;
+}
+
+// Zaloha: promitnout do roviny prumerne normaly (presne jen na rovine).
+function uvPlanar(idx, wid, nv) {
+ let n = [0, 0, 0];
+ for (const fi of idx) { const f = faces[fi];
+  const cr = cross(sub3(pts[f.v[1]], pts[f.v[0]]), sub3(pts[f.v[2]], pts[f.v[0]]));
+  n = [n[0] + cr[0], n[1] + cr[1], n[2] + cr[2]]; }
+ const ln = Math.hypot(n[0], n[1], n[2]);
+ n = ln > 1e-20 ? [n[0] / ln, n[1] / ln, n[2] / ln] : [0, 0, 1];
+ const h = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+ const e1 = norm3(cross(h, n)), e2 = cross(n, e1);
+ const uv = new Array(nv);
+ for (const fi of idx) for (let k = 0; k < 3; k++)
+  uv[wid.get(fi * 3 + k)] = [dot3(pts[faces[fi].v[k]], e1), dot3(pts[faces[fi].v[k]], e2)];
+ return uv;
+}
+
+function uvArea3(fi) { const f = faces[fi];
+ const cr = cross(sub3(pts[f.v[1]], pts[f.v[0]]), sub3(pts[f.v[2]], pts[f.v[0]]));
+ return Math.hypot(cr[0], cr[1], cr[2]) / 2;
+}
+
+function uvSignedAreas(uv, idx, wid) {
+ return idx.map(fi => { const a = uv[wid.get(fi * 3)], b = uv[wid.get(fi * 3 + 1)],
+                        c = uv[wid.get(fi * 3 + 2)];
+  return 0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])); });
+}
+
+// Otoceni, pri kterem ma ostrov nejmensi obdelnikovou obalku. PCA nestaci:
+// sikmy pas ma hlavni osu podel sebe, ale porad lezi v obalce vetsi, nez musi.
+function uvMinAreaRot(P, step) {
+ step = step || 2;
+ const test = deg => { const a = deg * Math.PI / 180, ct = Math.cos(a), st = Math.sin(a);
+  let x0 = 1e30, y0 = 1e30, x1 = -1e30, y1 = -1e30;
+  for (const p of P) { const x = p[0] * ct - p[1] * st, y = p[0] * st + p[1] * ct;
+   if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return [(x1 - x0) * (y1 - y0), deg]; };
+ let best = [1e300, 0];
+ for (let d = 0; d < 180; d += step) { const t = test(d); if (t[0] < best[0]) best = t; }
+ const b0 = best[1];
+ for (let d = -step; d <= step + 1e-9; d += step / 8) {
+  const t = test(b0 + d); if (t[0] < best[0]) best = t; }
+ const a = best[1] * Math.PI / 180;
+ return [Math.cos(a), Math.sin(a)];
+}
+
+// Zrcadlo podle orientace, meritko na skutecnou plochu, otoceni do nejmensi obalky.
+function uvFinishChart(uv, idx, wid) {
+ let ua = uvSignedAreas(uv, idx, wid);
+ if (ua.reduce((a, v) => a + v, 0) < 0) {
+  uv = uv.map(p => [-p[0], p[1]]); ua = ua.map(v => -v); }
+ const flips = ua.filter(v => v < 0).length;
+ const tot = ua.reduce((a, v) => a + Math.abs(v), 0);
+ const a3 = idx.reduce((a, fi) => a + uvArea3(fi), 0);
+ if (tot > 1e-20) { const s = Math.sqrt(a3 / tot); uv = uv.map(p => [p[0] * s, p[1] * s]); }
+ const used = [...new Set(idx.flatMap(fi => [0, 1, 2].map(k => wid.get(fi * 3 + k))))];
+ if (used.length > 2) { const [ct, st] = uvMinAreaRot(used.map(i => uv[i]));
+  uv = uv.map(p => [p[0] * ct - p[1] * st, p[0] * st + p[1] * ct]); }
+ let lo = [1e30, 1e30], hi = [-1e30, -1e30];
+ for (const i of used) for (let k = 0; k < 2; k++) {
+  lo[k] = Math.min(lo[k], uv[i][k]); hi[k] = Math.max(hi[k], uv[i][k]); }
+ uv = uv.map(p => [p[0] - lo[0], p[1] - lo[1]]);
+ return { uv: uv, ext: [Math.max(hi[0] - lo[0], 1e-9), Math.max(hi[1] - lo[1], 1e-9)],
+          flips: flips, area3d: a3 };
+}
+
+// Podil plochy ostrova, kterou si narokuji dva jeho vlastni trojuhelniky.
+function uvSelfOverlap(uv, idx, wid, ext) {
+ const res = 200, s = res / Math.max(ext[0], ext[1], 1e-12);
+ const W = Math.floor(ext[0] * s) + 2, H = Math.floor(ext[1] * s) + 2;
+ const cnt = new Uint8Array(W * H);
+ let one = 0, two = 0;
+ for (const fi of idx) {
+  const P = [0, 1, 2].map(k => uv[wid.get(fi * 3 + k)].map(t => t * s));
+  const x0 = Math.max(Math.floor(Math.min(P[0][0], P[1][0], P[2][0])), 0);
+  const x1 = Math.min(Math.ceil(Math.max(P[0][0], P[1][0], P[2][0])) + 1, W);
+  const y0 = Math.max(Math.floor(Math.min(P[0][1], P[1][1], P[2][1])), 0);
+  const y1 = Math.min(Math.ceil(Math.max(P[0][1], P[1][1], P[2][1])) + 1, H);
+  const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1]], e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1]];
+  const den = e1[0] * e2[1] - e1[1] * e2[0]; if (Math.abs(den) < 1e-12) continue;
+  for (let py = y0; py < y1; py++) for (let px = x0; px < x1; px++) {
+   const dx = px + 0.5 - P[0][0], dy = py + 0.5 - P[0][1];
+   const a = (dx * e2[1] - dy * e2[0]) / den, b = (e1[0] * dy - e1[1] * dx) / den;
+   if (a < 0 || b < 0 || a + b > 1) continue;
+   const o = py * W + px;
+   if (cnt[o] === 0) { cnt[o] = 1; one++; } else if (cnt[o] === 1) { cnt[o] = 2; two++; } } }
+ return one ? two / one : 0;
+}
+
+// Slep trojuhelniky do ctvercu site (pary sdilejici uhlopricku). Bez toho rez
+// rozdeli ctverec po uhlopricce a hranice kusu vyjde zubata - a ty zuby jsou
+// stabilni, vyhlazovani je neodstrani, protoze kazdy ma dva ze tri sousedu na
+// sve strane.
+function uvQuadUnits(idx) {
+ const nf = {}; for (const fi of idx) nf[fi] = faceNormal(faces[fi]);
+ const cand = [];
+ for (const [key, fl] of uvEdgeMap(idx)) {
+  if (fl.length !== 2 || dot3(nf[fl[0]], nf[fl[1]]) < 0.94) continue;
+  const [a, b] = key.split('_').map(Number);
+  cand.push([Math.hypot(pts[a][0] - pts[b][0], pts[a][1] - pts[b][1],
+                        pts[a][2] - pts[b][2]), fl[0], fl[1]]); }
+ cand.sort((x, y) => (y[0] - x[0]) || (x[1] - y[1]) || (x[2] - y[2]));
+ const used = new Set(), units = [];
+ for (const [, a, b] of cand) {
+  if (used.has(a) || used.has(b)) continue;
+  used.add(a); used.add(b); units.push([a, b]); }
+ for (const fi of idx) if (!used.has(fi)) units.push([fi]);
+ return units;
+}
+
+// Rozpul ostrov po celych ctvercich site a souvislych kusech.
+//
+// Osa: mode 0 = svetova osa s nejvetsim rozpetim (deterministicke, Python i
+// tenhle port dojdou ke stejnemu rezu), mode 1 = hlavni osa z kovariance
+// mocninnou iteraci (casto deli lip, ale polokoule ani plny prstenec
+// jednoznacnou hlavni osu NEMAJI - dve vlastni cisla jsou stejna a vysledek
+// zavisi na zaokrouhleni, takze se tam Python a JS muze rozejit). Vybira se
+// hledanim v uvDump: zkusi se obe a vezme se lepsi.
+function uvSplitChart(idx, axis) {
+ const units = uvQuadUnits(idx);
+ const cen = units.map(u => { let c = [0, 0, 0], n = 0;
+  for (const fi of u) for (const v of faces[fi].v) {
+   c = [c[0] + pts[v][0], c[1] + pts[v][1], c[2] + pts[v][2]]; n++; }
+  return [c[0] / n, c[1] / n, c[2] / n]; });
+ let m = [0, 0, 0];
+ for (const c of cen) m = [m[0] + c[0] / cen.length, m[1] + c[1] / cen.length,
+                           m[2] + c[2] / cen.length];
+ let ax;
+ if (!axis) {
+  let lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+  for (const c of cen) for (let i = 0; i < 3; i++) {
+   lo[i] = Math.min(lo[i], c[i]); hi[i] = Math.max(hi[i], c[i]); }
+  let bi = 0;
+  for (let i = 1; i < 3; i++) if (hi[i] - lo[i] > hi[bi] - lo[bi]) bi = i;
+  ax = [0, 0, 0]; ax[bi] = 1;
+ } else {
+  const cov = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const c of cen) { const d = [c[0] - m[0], c[1] - m[1], c[2] - m[2]];
+   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cov[i][j] += d[i] * d[j]; }
+  ax = [1, 1, 1];
+  for (let it = 0; it < 60; it++) {
+   const y = [0, 1, 2].map(i => cov[i][0] * ax[0] + cov[i][1] * ax[1] + cov[i][2] * ax[2]);
+   const l = Math.hypot(y[0], y[1], y[2]); if (l < 1e-30) break;
+   ax = [y[0] / l, y[1] / l, y[2] / l]; }
+ }
+ const t = cen.map(c => (c[0] - m[0]) * ax[0] + (c[1] - m[1]) * ax[1] + (c[2] - m[2]) * ax[2]);
+ const side = t.map(v => v <= 0 ? 0 : 1);
+ const owner = new Map();
+ units.forEach((u, i) => u.forEach(f => owner.set(f, i)));
+ const nb = units.map(() => new Set());
+ for (const fl of uvEdgeMap(idx).values())
+  if (fl.length === 2 && owner.get(fl[0]) !== owner.get(fl[1])) {
+   nb[owner.get(fl[0])].add(owner.get(fl[1])); nb[owner.get(fl[1])].add(owner.get(fl[0])); }
+ for (let it = 0; it < 4; it++) {          // vyhladit hranici mezi kusy
+  const flip = [];
+  units.forEach((_, i) => { if (!nb[i].size) return;
+   let diff = 0; for (const j of nb[i]) if (side[j] !== side[i]) diff++;
+   if (diff > nb[i].size / 2) flip.push(i); });
+  if (!flip.length) break;
+  for (const i of flip) side[i] ^= 1; }
+ if (side.every(v => v === side[0])) units.forEach((_, i) => side[i] = t[i] <= 0 ? 0 : 1);
+
+ const out = [];
+ for (const want of [0, 1]) {
+  const h = units.filter((_, i) => side[i] === want).flat();
+  if (!h.length) continue;
+  const adj = new Map();
+  for (const fl of uvEdgeMap(h).values())
+   for (let i = 0; i < fl.length; i++) for (let j = i + 1; j < fl.length; j++) {
+    (adj.get(fl[i]) || adj.set(fl[i], []).get(fl[i])).push(fl[j]);
+    (adj.get(fl[j]) || adj.set(fl[j], []).get(fl[j])).push(fl[i]); }
+  const seen = new Set();
+  for (const f of h) { if (seen.has(f)) continue;
+   const comp = [], q = [f]; seen.add(f);
+   while (q.length) { const x = q.shift(); comp.push(x);
+    for (const y of (adj.get(x) || [])) if (!seen.has(y)) { seen.add(y); q.push(y); } }
+   out.push(comp); } }
+ return out;
+}
+
+// Ostrov -> [chart]. Rozdeli se a zkusi znovu, kdyz lezi sam na sobe nebo je
+// moc dlouhy a uzky: rozvinuty bok valce zabere celou sirku listu a pod nim
+// zbyde prazdno, takze meritko cele textury urcuje jeden ostrov.
+function uvFlattenChart(idx, planar, split, maxAspect, force, axis, depth) {
+ force = force || 0; axis = axis || 0; depth = depth || 0;
+ const cs = uvCutSet(idx);
+ const w = uvWedges(idx, cs.cut, cs.by);
+ let uv = planar ? null : uvLSCM(idx, w.wid, w.n);
+ if (!uv) uv = uvPlanar(idx, w.wid, w.n);
+ const r = uvFinishChart(uv, idx, w.wid);
+ const ov = uvSelfOverlap(r.uv, idx, w.wid, r.ext);
+ const asp = Math.max(r.ext[0], r.ext[1]) / Math.max(Math.min(r.ext[0], r.ext[1]), 1e-12);
+ // force = kolik urovni se deli BEZ ohledu na prahy: kruhovy ostrov (cepicka
+ // vejce) ma pomer stran 1 a nelezi sam na sobe, takze by ho nic nerozdelilo -
+ // jenze dva kotouce se do ctverce nevejdou lip nez na ~54 % plochy.
+ if ((ov > 0.01 || asp > maxAspect || depth < force)
+     && split && depth < 4 && idx.length > 4) {
+  const parts = uvSplitChart(idx, axis);
+  if (parts.length > 1) return parts.flatMap(p =>
+   uvFlattenChart(p, planar, split, maxAspect, force, axis, depth + 1)); }
+ return [{ faces: idx, wid: w.wid, uv: r.uv, ext: r.ext, flips: r.flips,
+           overlap: ov, area3d: r.area3d }];
+}
+
+function uvCornerPx(c, o, scale, fi, k) {
+ let p = c.uv[c.wid.get(fi * 3 + k)];
+ p = [p[0] * scale, p[1] * scale];
+ if (o[2]) p = [p[1], p[0]];
+ return [p[0] + o[0], p[1] + o[1]];
+}
+
+// Maska ostrova v mrizce packeru, nafouknuta o gutter.
+function uvChartMask(c, s, cell, padC, rot) {
+ const g = s / cell;
+ const ext = rot ? [c.ext[1], c.ext[0]] : c.ext;
+ const W = Math.ceil(ext[0] * g) + 2 * padC, H = Math.ceil(ext[1] * g) + 2 * padC;
+ let m = new Uint8Array(W * H);
+ for (const fi of c.faces) {
+  const P = [0, 1, 2].map(k => { let p = c.uv[c.wid.get(fi * 3 + k)];
+   p = [p[0] * g, p[1] * g]; if (rot) p = [p[1], p[0]];
+   return [p[0] + padC, p[1] + padC]; });
+  const x0 = Math.max(Math.floor(Math.min(P[0][0], P[1][0], P[2][0])), 0);
+  const x1 = Math.min(Math.ceil(Math.max(P[0][0], P[1][0], P[2][0])) + 1, W);
+  const y0 = Math.max(Math.floor(Math.min(P[0][1], P[1][1], P[2][1])), 0);
+  const y1 = Math.min(Math.ceil(Math.max(P[0][1], P[1][1], P[2][1])) + 1, H);
+  const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1]], e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1]];
+  const den = e1[0] * e2[1] - e1[1] * e2[0]; if (Math.abs(den) < 1e-12) continue;
+  for (let py = y0; py < y1; py++) for (let px = x0; px < x1; px++) {
+   const dx = px + 0.5 - P[0][0], dy = py + 0.5 - P[0][1];
+   const a = (dx * e2[1] - dy * e2[0]) / den, b = (e1[0] * dy - e1[1] * dx) / den;
+   if (a >= -1e-9 && b >= -1e-9 && a + b <= 1 + 1e-9) m[py * W + px] = 1; } }
+ for (let it = 0; it < padC; it++) {        // nafouknout o gutter (3x3)
+  const nx = m.slice();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+   if (m[y * W + x]) continue;
+   let hit = 0;
+   for (let dy = -1; dy <= 1 && !hit; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const yy = y + dy, xx = x + dx;
+    if (yy < 0 || xx < 0 || yy >= H || xx >= W) continue;
+    if (m[yy * W + xx]) { hit = 1; break; } }
+   if (hit) nx[y * W + x] = 1; }
+  m = nx; }
+ return { w: W, h: H, m: m };
+}
+
+// Sklada podle tvaru: hleda nejvetsi meritko, pri kterem se nic neprekryva.
+// Maly ostrov tak zaleze do diry ve velkem (kotouc doprostred prstence).
+function uvRasterPack(charts, size, pad) {
+ const n = charts.length, res = n <= 80 ? 256 : 160;
+ const cell = size / res, padC = Math.ceil(pad / cell) + 1;
+ const attempt = (sc) => {
+  const masks = charts.map(c => [0, 1].map(rot => {
+   const m = uvChartMask(c, sc, cell, padC, rot);
+   return (m.w > res || m.h > res) ? null : m; }));
+  if (masks.some(mm => !mm[0] && !mm[1])) return null;
+  const cells = masks.map(mm => mm.map(m => { if (!m) return null;
+   const off = []; for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++)
+    if (m.m[y * m.w + x]) off.push(y * res + x);
+   return Int32Array.from(off); }));
+  const occ = new Uint8Array(res * res), out = new Array(n).fill(null);
+  // poradi podle POCTU obsazenych bunek masky, ne podle obalky - jinak by se
+  // prstenec radil podle sve prazdne diry a skladalo by se jinak nez v Pythonu
+  const fill = cells.map(cc => Math.max(...cc.map(c => c ? c.length : 0)));
+  const order = [...Array(n).keys()].sort((a, b) => fill[b] - fill[a]);
+  for (const i of order) {
+   let best = null;
+   for (let rot = 0; rot < 2; rot++) {
+    const m = masks[i][rot]; if (!m) continue;
+    const off = cells[i][rot];
+    let found = null;
+    for (let y = 0; y <= res - m.h && !found; y++)
+     for (let x = 0; x <= res - m.w; x++) {
+      const base = y * res + x; let ok = true;
+      for (let k = 0; k < off.length; k++) if (occ[base + off[k]]) { ok = false; break; }
+      if (ok) { found = [y, x]; break; } }
+    if (found && (!best || found[0] < best[0] ||
+                  (found[0] === best[0] && found[1] < best[1])))
+     best = [found[0], found[1], rot, off]; }
+   if (!best) return null;
+   const base = best[0] * res + best[1];
+   for (let k = 0; k < best[3].length; k++) occ[base + best[3][k]] = 1;
+   out[i] = [(best[1] + padC) * cell, (best[0] + padC) * cell, best[2]]; }
+  return out; };
+ let lo = 1e-9, hi = 1e6, best = null;
+ for (let it = 0; it < 22; it++) {
+  const sc = Math.sqrt(lo * hi), got = attempt(sc);
+  if (!got) hi = sc; else { lo = sc; best = [sc, got]; }
+  if (hi / lo < 1.002) break; }
+ return best;
+}
+
+function uvRasterSheet(charts, origins, scale, size, lab) {
+ let overlap = 0;
+ charts.forEach((c, ci) => {
+  for (const fi of c.faces) {
+   const P = [0, 1, 2].map(k => uvCornerPx(c, origins[ci], scale, fi, k));
+   const x0 = Math.max(Math.floor(Math.min(P[0][0], P[1][0], P[2][0])), 0);
+   const x1 = Math.min(Math.ceil(Math.max(P[0][0], P[1][0], P[2][0])) + 1, size);
+   const y0 = Math.max(Math.floor(Math.min(P[0][1], P[1][1], P[2][1])), 0);
+   const y1 = Math.min(Math.ceil(Math.max(P[0][1], P[1][1], P[2][1])) + 1, size);
+   const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1]], e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1]];
+   const den = e1[0] * e2[1] - e1[1] * e2[0]; if (Math.abs(den) < 1e-12) continue;
+   for (let py = y0; py < y1; py++) for (let px = x0; px < x1; px++) {
+    const dx = px + 0.5 - P[0][0], dy = py + 0.5 - P[0][1];
+    const a = (dx * e2[1] - dy * e2[0]) / den, b = (e1[0] * dy - e1[1] * dx) / den;
+    if (a < -1e-9 || b < -1e-9 || a + b > 1 + 1e-9) continue;
+    const o = py * size + px;
+    if (lab[o] && lab[o] !== ci + 1) overlap++;
+    lab[o] = ci + 1; } } });
  return overlap;
 }
-function uvGutter(lab,size,pad){
+
+function uvGutter(lab, size, pad) {
  // pad kroku rustu; kdyz na jeden texel dosahnou dva ostrovy, gutter neplati
- let cur=lab, bad=0;
- for(let it=0;it<pad;it++){
-  const nx=cur.slice();
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-   const o=y*size+x; if(cur[o])continue;
-   let id=0,two=false;
-   for(let k=0;k<4;k++){
-    const xx=x+(k===0?-1:k===1?1:0), yy=y+(k===2?-1:k===3?1:0);
-    if(xx<0||yy<0||xx>=size||yy>=size)continue;
-    const v=cur[yy*size+xx]; if(!v)continue;
-    if(id&&v!==id)two=true; else id=v;}
-   if(two)bad++; else if(id)nx[o]=id;}
-  cur=nx;}
+ let cur = lab, bad = 0;
+ for (let it = 0; it < pad; it++) {
+  const nx = cur.slice();
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+   const o = y * size + x; if (cur[o]) continue;
+   let id = 0, two = false;
+   for (let k = 0; k < 4; k++) {
+    const xx = x + (k === 0 ? -1 : k === 1 ? 1 : 0), yy = y + (k === 2 ? -1 : k === 3 ? 1 : 0);
+    if (xx < 0 || yy < 0 || xx >= size || yy >= size) continue;
+    const v = cur[yy * size + xx]; if (!v) continue;
+    if (id && v !== id) two = true; else id = v; }
+   if (two) bad++; else if (id) nx[o] = id; }
+  cur = nx; }
  return bad;
 }
-async function uvDump(){
- if(!faces.length){alert('Scéna je prázdná.');return;}
- const size=+document.getElementById('uvSize').value;
- const pad=+document.getElementById('uvPad').value;
- const ang=+document.getElementById('uvAng').value;
- if(!await dzConfirm('Rozbalí UV celého modelu na list '+size+'×'+size+' (gutter '+pad+
-  ' px) a přepíše stávající UV.\nPůvodní atlas tím přestane platit. Zpět = Undo.',
-  'Rozbalit UV'))return;
+
+// Rozlisitelne barvy - zlaty uhel po odstinu, strida se sytost a jas.
+function uvPalette(n) {
+ const out = [];
+ for (let i = 0; i < n; i++) {
+  const h = (i * 0.61803398875) % 1, s = 0.42 + 0.26 * (i % 3) / 2,
+        v = 0.74 + 0.20 * ((i + 1) % 2);
+  const k = Math.floor(h * 6), f = h * 6 - k;
+  const p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
+  const rgb = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][k % 6];
+  out.push(rgb.map(x => Math.round(255 * x))); }
+ return out;
+}
+
+// Kam ostrov kouka. Rovny ostrov ma |soucet normal| = soucet ploch; cim
+// zakrivenejsi, tim se ty dve cisla vic rozejdou - bez toho by u panelu trubky
+// vysel smer ze souctu normal pres cely oblouk, tedy nesmysl.
+function uvFacing(c) {
+ const dirs = [['nahoru', [0, 1, 0]], ['dolů', [0, -1, 0]], ['dopředu', [0, 0, 1]],
+               ['dozadu', [0, 0, -1]], ['doprava', [1, 0, 0]], ['doleva', [-1, 0, 0]]];
+ let n = [0, 0, 0], a = 0;
+ for (const fi of c.faces) { const f = faces[fi];
+  const cr = cross(sub3(pts[f.v[1]], pts[f.v[0]]), sub3(pts[f.v[2]], pts[f.v[0]]));
+  n = [n[0] + cr[0], n[1] + cr[1], n[2] + cr[2]];
+  a += Math.hypot(cr[0], cr[1], cr[2]); }
+ const ln = Math.hypot(n[0], n[1], n[2]);
+ if (ln <= 1e-20) return '?';
+ const u = [n[0] / ln, n[1] / ln, n[2] / ln];
+ let best = dirs[0], bd = -2;
+ for (const d of dirs) { const t = dot3(u, d[1]); if (t > bd) { bd = t; best = d; } }
+ const flat = a > 1e-20 ? ln / a : 0;
+ if (flat < 0.97) return flat > 0.4 ? 'zakřivený, obepíná (spíš ' + best[0] + ')'
+                                   : 'zakřivený, obepíná';
+ return bd > 0.75 ? best[0] : 'šikmo';
+}
+
+// ---- vystupy ----
+
+function uvDrawLayout(charts, origins, scale, size, cols, wire) {
+ const cv = document.createElement('canvas'); cv.width = cv.height = size;
+ const g = cv.getContext('2d');
+ g.fillStyle = wire ? '#0e0e10' : '#000'; g.fillRect(0, 0, size, size);
+ const tri = (c, ci, fi) => { const P = [0, 1, 2].map(k => uvCornerPx(c, origins[ci], scale, fi, k));
+  g.beginPath(); g.moveTo(P[0][0], P[0][1]); g.lineTo(P[1][0], P[1][1]);
+  g.lineTo(P[2][0], P[2][1]); g.closePath(); return P; };
+ charts.forEach((c, ci) => { g.fillStyle = wire ? 'rgb(' + cols[ci].join(',') + ')' : '#fff';
+  for (const fi of c.faces) { tri(c, ci, fi); g.fill(); } });
+ if (!wire) return cv;
+ charts.forEach((c, ci) => {               // dratenka az nad vyplne
+  g.strokeStyle = 'rgb(' + cols[ci].map(x => Math.round(x * 0.55)).join(',') + ')';
+  g.lineWidth = 1;
+  for (const fi of c.faces) { tri(c, ci, fi); g.stroke(); } });
+ g.textAlign = 'center'; g.textBaseline = 'middle';
+ g.lineJoin = 'round';
+ charts.forEach((c, ci) => {
+  let lo = [1e30, 1e30], hi = [-1e30, -1e30], m = [0, 0], n = 0;
+  for (const fi of c.faces) for (let k = 0; k < 3; k++) {
+   const p = uvCornerPx(c, origins[ci], scale, fi, k);
+   m = [m[0] + p[0], m[1] + p[1]]; n++;
+   for (let j = 0; j < 2; j++) { lo[j] = Math.min(lo[j], p[j]); hi[j] = Math.max(hi[j], p[j]); } }
+  const span = Math.min(hi[0] - lo[0], hi[1] - lo[1]);
+  if (span < 10) return;                   // drobne ostrovy jsou jen v briefu
+  g.font = Math.round(Math.max(9, Math.min(Math.max(13, size / 44), span * 0.7))) + 'px sans-serif';
+  g.strokeStyle = '#fff'; g.lineWidth = 3;
+  g.strokeText(String(ci), m[0] / n, m[1] / n);
+  g.fillStyle = '#000'; g.fillText(String(ci), m[0] / n, m[1] / n); });
+ return cv;
+}
+
+// Tri pohledy na model obarvene podle ostrova - podle nich se pozna, ktery
+// ostrov je ktera cast veci. Cisluje se jen tam, kde je ostrov opravdu videt.
+function uvDrawKey(charts, cols, px) {
+ px = px || 420;
+ const color = new Map();
+ charts.forEach((c, ci) => c.faces.forEach(fi => color.set(fi, cols[ci])));
+ // editor drzi body v editor-space (JSON s flipX:true), stejne jako je
+ // cte uv_pack.py - ten je pro flipX otoci, at je pohled jako ve hre
+ const sx = -1;
+ const views = [
+  ['zepředu', p => [sx * p[0], -p[1]], p => p[2]],
+  ['zboku', p => [p[2], -p[1]], p => -sx * p[0]],
+  ['3/4 shora', p => [0.71 * (sx * p[0] + p[2]), -p[1] + 0.34 * (sx * p[0] - p[2])],
+   p => 0.6 * (sx * p[0] - p[2]) + 0.5 * p[1]]];
+ const cv = document.createElement('canvas');
+ cv.width = px * 3; cv.height = px + 26;
+ const g = cv.getContext('2d');
+ g.fillStyle = '#121214'; g.fillRect(0, 0, cv.width, cv.height);
+ const L = norm3([0.4, 0.75, 0.5]);
+ const shade = faces.map(f => { const n = faceNormal(f);
+  return 0.55 + 0.45 * Math.abs(dot3(n, L)); });
+ views.forEach(([name, proj, depth], vi) => {
+  const P = pts.map(proj);
+  let lo = [1e30, 1e30], hi = [-1e30, -1e30];
+  for (const p of P) for (let k = 0; k < 2; k++) {
+   lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
+  const s = (px - 46) / Math.max(hi[0] - lo[0], hi[1] - lo[1], 1e-9);
+  const off = [vi * px + px / 2 - (lo[0] + hi[0]) / 2 * s,
+               26 + px / 2 - (lo[1] + hi[1]) / 2 * s];
+  const dep = faces.map(f => f.v.reduce((a, v) => a + depth(pts[v]), 0) / 3);
+  const ord = [...faces.keys()].sort((a, b) => dep[b] - dep[a]);
+  for (const fi of ord) {
+   const q = faces[fi].v.map(v => [P[v][0] * s + off[0], P[v][1] * s + off[1]]);
+   const c = color.get(fi) || [128, 128, 128];
+   g.fillStyle = 'rgb(' + c.map(x => Math.min(255, Math.round(x * shade[fi]))).join(',') + ')';
+   g.beginPath(); g.moveTo(q[0][0], q[0][1]); g.lineTo(q[1][0], q[1][1]);
+   g.lineTo(q[2][0], q[2][1]); g.closePath(); g.fill(); }
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = '13px sans-serif';
+  charts.forEach((c, ci) => {                 // vazene privracenou plochou
+   let w = 0, acc = [0, 0];
+   for (const fi of c.faces) {
+    const q = faces[fi].v.map(v => [P[v][0] * s, P[v][1] * s]);
+    const a = 0.5 * ((q[1][0] - q[0][0]) * (q[2][1] - q[0][1])
+                   - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]));
+    if (a >= 0) continue;                      // odvracene facy nezapocitat
+    w += -a;
+    acc = [acc[0] - a * ((q[0][0] + q[1][0] + q[2][0]) / 3 + off[0]),
+           acc[1] - a * ((q[0][1] + q[1][1] + q[2][1]) / 3 + off[1])]; }
+   if (w < 0.0005 * px * px) return;           // skoro nevidet -> necislovat
+   g.strokeStyle = '#fff'; g.lineWidth = 2;
+   g.strokeText(String(ci), acc[0] / w, acc[1] / w);
+   g.fillStyle = '#000'; g.fillText(String(ci), acc[0] / w, acc[1] / w); });
+  g.textAlign = 'left'; g.textBaseline = 'top';
+  g.font = '15px sans-serif'; g.fillStyle = '#c8c8cd';
+  g.fillText(name, vi * px + 10, 5); });
+ return cv;
+}
+
+function uvBrief(charts, cols, origins, scale, size, pad, name) {
+ const L = ['# UV šablona — ' + name, '',
+  'List ' + size + 'x' + size + ' px, hustota ' + scale.toFixed(0) + ' texelů/m ('
+  + (1000 / scale).toFixed(3) + ' mm na texel), gutter ' + pad + ' px.',
+  'Ostrovů ' + charts.length + ', facet ' + charts.reduce((a, c) => a + c.faces.length, 0)
+  + ', povrch ' + (charts.reduce((a, c) => a + c.area3d, 0) * 1e4).toFixed(1) + ' cm².', ''];
+ if (materials && materials.length)
+  L.push('Materiály modelu: ' + materials.map(m => m.name || '?').join(', '), '');
+ L.push('Čísla a barvy odpovídají `*_uv_layout.png` a `*_uv_key.png` — v key jsou '
+  + 'tři pohledy na model obarvené stejně, takže je vidět, která část věci je '
+  + 'který ostrov.', '',
+  '| # | barva | kam kouká | na listu | plocha | facet |', '|---|---|---|---|---|---|');
+ charts.forEach((c, ci) => {
+  let w = c.ext[0] * scale, h = c.ext[1] * scale;
+  if (origins[ci][2]) { const t = w; w = h; h = t; }
+  const ar = c.area3d * 1e4;
+  L.push('| ' + ci + ' | rgb(' + cols[ci].join(', ') + ') | ' + uvFacing(c) + ' | '
+   + w.toFixed(0) + 'x' + h.toFixed(0) + ' px | '
+   + (ar >= 0.05 ? ar.toFixed(2) + ' cm²' : (ar * 100).toFixed(1) + ' mm²')
+   + ' | ' + c.faces.length + ' |'); });
+ L.push('', 'Malovat se má **jen dovnitř barevných ostrovů**; černé okolí se na '
+  + 'model nikdy nedostane, ale musí zůstat prázdné (gutter). Přes hranici '
+  + 'ostrova nemá smysl kreslit spojitý motiv — tam je na modelu šev.');
+ return L.join('\n') + '\n';
+}
+
+async function uvDump() {
+ if (!faces.length) { alert('Scéna je prázdná.'); return; }
+ const size = +document.getElementById('uvSize').value;
+ const pad = +document.getElementById('uvPad').value;
+ const ang = +document.getElementById('uvAng').value;
+ if (!await dzConfirm('Rozbalí UV celého modelu na list ' + size + '×' + size +
+  ' (gutter ' + pad + ' px) a přepíše stávající UV.\nPůvodní atlas tím přestane ' +
+  'platit. Zpět = Undo.', 'Rozbalit UV')) return;
  snap();
- const groups=uvCharts(ang);
- const charts=groups.map(g=>{const r=uvFlatten(g);return {faces:g,uv2:r.uv2,ext:r.ext};});
- const inner=size-2*pad;
- let lo=1e-9,hi=1e6,best=null;
- for(let it=0;it<60;it++){
-  const s=Math.sqrt(lo*hi);
-  const sizes=charts.map(c=>[c.ext[0]*s+2*pad,c.ext[1]*s+2*pad]);
-  const pl=uvSkyline(sizes,inner,inner);
-  if(!pl)hi=s; else {lo=s;best=[s,pl,sizes];}
-  if(hi/lo<1.0005)break;}
- if(!best){alert('Nevejde se ani při nejmenším měřítku — zvyš list.');return;}
- let [scale,place,sizes]=best;
- place=place.map(p=>[p[0]+pad,p[1]+pad,p[2]]);
- // prepsat UV
- charts.forEach((c,ci)=>{const [x,y,rot]=place[ci];
-  for(const fi of c.faces)
-   faces[fi].uv=faces[fi].v.map(v=>{let p=c.uv2[v].map(t=>t*scale);
-    if(rot)p=[p[1],p[0]];
-    return [(p[0]+x+pad)/size,(p[1]+y+pad)/size];});});
- let outside=0;
- for(const f of faces)for(const t of f.uv)
-  if(t[0]<0||t[0]>1||t[1]<0||t[1]>1)outside++;
- const lab=new Int32Array(size*size);
- const overlap=uvRaster(charts,place,scale,size,pad,lab);
- const gut=uvGutter(lab,size,pad);
- // obrazky
- const mk=(wire)=>{const cv=document.createElement('canvas');cv.width=cv.height=size;
-  const g=cv.getContext('2d');
-  g.fillStyle=wire?'#0a0a0c':'#000';g.fillRect(0,0,size,size);
-  charts.forEach((c,ci)=>{const [x,y,rot]=place[ci];
-   for(const fi of c.faces){
-    const P=faces[fi].v.map(v=>{let p=c.uv2[v].map(t=>t*scale);
-     if(rot)p=[p[1],p[0]];return [p[0]+x+pad,p[1]+y+pad];});
-    g.beginPath();g.moveTo(P[0][0],P[0][1]);g.lineTo(P[1][0],P[1][1]);
-    g.lineTo(P[2][0],P[2][1]);g.closePath();
-    g.fillStyle=wire?'#96969b':'#fff';g.fill();
-    if(wire){g.strokeStyle='#46464c';g.lineWidth=1;g.stroke();}}});
-  return cv;};
- const dl=(cv,name)=>cv.toBlob(b=>{const a=document.createElement('a');
-  a.href=URL.createObjectURL(b);a.download=name;a.click();});
- const base=(lastName||MESH_NAME||'model').replace(/\.(p3d|json)$/i,'');
- dl(mk(true),base+'_uv_layout.png');
- dl(mk(false),base+'_uv_mask.png');
- buildAdj();rebuild();drawTex();
- const cover=sizes.reduce((s,q)=>s+q[0]*q[1],0)/(inner*inner)*100;
- alert('Ostrovů: '+charts.length+
-  '\nMěřítko: '+scale.toFixed(0)+' texelů/m ('+(1000/scale).toFixed(3)+' mm na texel)'+
-  '\nObálky zaberou '+cover.toFixed(1)+' % použitelné plochy'+
-  '\n\nKontroly — UV mimo <0,1>: '+outside+
-  '\n  texelů pro dva ostrovy: '+overlap+
-  '\n  porušení gutteru: '+gut+
-  '\n\nStaženo: '+base+'_uv_layout.png a _uv_mask.png'+
+ const groups = uvCharts(ang);
+ // Dlouhy uzky ostrov urcuje meritko cele textury a pod nim zustane prazdno,
+ // rozdeleny se sklada lip - ale kazdy rez je dalsi sev. Zkusi se nekolik mezi
+ // a vezme se ta nejmensi, ktera je na 95 % nejlepsi hustoty.
+ const runs = [];
+ for (const [ma, force, axis] of [[1e9, 0, 0], [4.0, 0, 0], [2.5, 0, 0], [1.6, 0, 0],
+                                 [1e9, 1, 0], [1e9, 2, 0], [1e9, 1, 1], [1e9, 2, 1]]) {
+  const cs = groups.flatMap(g => uvFlattenChart(g, false, true, ma, force, axis));
+  const got = uvRasterPack(cs, size, pad);
+  if (got) runs.push([ma, cs, got]);
+ }
+ if (!runs.length) { alert('Nevejde se ani při nejmenším měřítku — zvyš list.'); return; }
+ // Kolik hustoty stoji za usetreny sev je vec predmetu: na lahvi jde etiketa
+ // kolem dokola a kazdy dalsi sev ji prestrihne, na vejci jsou to pihy.
+ const tol = 1 - (+document.getElementById('uvSeamTol').value || 5) / 100;
+ const top = Math.max(...runs.map(r => r[2][0]));
+ const win = runs.filter(r => r[2][0] >= tol * top)
+                 .reduce((a, b) => b[1].length < a[1].length ? b : a);
+ const [ma, charts, [scale, origins]] = win;
+
+ charts.forEach((c, ci) => { for (const fi of c.faces)
+  faces[fi].uv = [0, 1, 2].map(k => uvCornerPx(c, origins[ci], scale, fi, k)
+   .map(q => q / size)); });
+
+ let outside = 0;
+ for (const f of faces) for (const t of f.uv)
+  if (t[0] < 0 || t[0] > 1 || t[1] < 0 || t[1] > 1) outside++;
+ const lab = new Int32Array(size * size);
+ const overlap = uvRasterSheet(charts, origins, scale, size, lab);
+ let filled = 0; for (let i = 0; i < lab.length; i++) if (lab[i]) filled++;
+ const gut = uvGutter(lab, size, pad);
+ const worst = Math.max(...charts.map(c => c.overlap));
+ const selfN = charts.filter(c => c.overlap > 0.001).length;
+
+ const cols = uvPalette(charts.length);
+ const base = (lastName || MESH_NAME || 'model').replace(/\.(p3d|json)$/i, '');
+ const dl = (cv, name) => cv.toBlob(b => { const a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = name; a.click(); });
+ dl(uvDrawLayout(charts, origins, scale, size, cols, true), base + '_uv_layout.png');
+ dl(uvDrawLayout(charts, origins, scale, size, cols, false), base + '_uv_mask.png');
+ dl(uvDrawKey(charts, cols), base + '_uv_key.png');
+ const a = document.createElement('a');
+ a.href = URL.createObjectURL(new Blob([uvBrief(charts, cols, origins, scale, size, pad,
+  base)], { type: 'text/markdown' }));
+ a.download = base + '_uv_brief.md'; a.click();
+
+ buildAdj(); rebuild(); drawTex();
+ alert('Ostrovů: ' + charts.length + (ma < 1e8 ? '  (mez poměru stran ' + ma + ')' : '  (bez dělení)') +
+  '\nMěřítko: ' + scale.toFixed(0) + ' texelů/m (' + (1000 / scale).toFixed(3) + ' mm na texel)' +
+  '\nVyplněno ' + (filled / (size * size) * 100).toFixed(1) + ' % listu' +
+  '\n\nKontroly — UV mimo <0,1>: ' + outside +
+  '\n  převrácených trojúhelníků: ' + charts.reduce((s, c) => s + c.flips, 0) +
+  '\n  ostrov leží sám na sobě: nejhorší ' + (worst * 100).toFixed(2) + ' % jeho plochy, nad 0.1 % je ' + selfN +
+  '\n  texelů pro dva ostrovy: ' + overlap +
+  '\n  porušení gutteru: ' + gut +
+  '\n\nStaženo: ' + base + '_uv_layout.png, _uv_mask.png, _uv_key.png a _uv_brief.md' +
   '\nUV modelu je přepsané — ulož si .json k té nové textuře.');
 }
-document.getElementById('uvDump').onclick=uvDump;
+document.getElementById('uvDump').onclick = uvDump;
 
 // ---- zasouvaci panely ----
 // Jazycek sedi na vnitrni hrane panelu, kdyz je vysunuty, a na hrane obrazovky,
@@ -2949,6 +3660,12 @@ if __name__ == '__main__':
     elif len(sys.argv) >= 5 and sys.argv[1] == 'bake':
         cmd_bake(sys.argv[2], sys.argv[3], sys.argv[4])
     elif len(sys.argv) >= 4 and sys.argv[1] == 'bakenew':
-        cmd_bakenew(sys.argv[2], sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 3.0)
+        pos = [a for a in sys.argv[2:] if not a.startswith('--')]
+        sm = 0.0
+        for a in sys.argv[2:]:
+            if a.startswith('--smooth'):
+                sm = float(a.partition('=')[2] or 60.0)
+        cmd_bakenew(pos[0], pos[1], float(pos[2]) if len(pos) > 2 else 3.0,
+                    sm, '--solid' not in sys.argv[2:])
     else:
         print(__doc__)
