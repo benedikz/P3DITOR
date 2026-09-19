@@ -119,6 +119,12 @@ def cmd_export(p3d_path, tex_path, out_path):
     html = HTML.replace("__MESHJSON__", json.dumps(mesh, separators=(',', ':')))
     html = html.replace("__TEXB64__", b64)
     html = html.replace("__NAME__", os.path.basename(p3d_path))
+    try:
+        import p3ditor_server
+        html = html.replace("__VEHICLEJS__", p3ditor_server.vehicle_scripts(inline=True))
+    except Exception as e:  # noqa: BLE001
+        print("warning: vehicle mode scripts not embedded:", e)
+        html = html.replace("__VEHICLEJS__", "")
     io.open(out_path, 'w', encoding='utf-8').write(html)
     print("export: %s (%d pts, %d tris, %d mat) -> %s (%d kB)"
           % (os.path.basename(p3d_path), len(pts), len(tris), len(mats), out_path, os.path.getsize(out_path)//1024))
@@ -3651,11 +3657,16 @@ for(const id in ICONS){
  const b=document.getElementById(id);
  if(b)b.insertAdjacentHTML('afterbegin',ic(ICONS[id])+' ');}
 refreshMats();fitTex();buildAdj();rebuild();drawTex();
-</script></body></html>
+</script>
+__VEHICLEJS__
+</body></html>
 """
 
 if __name__ == '__main__':
-    if len(sys.argv) >= 5 and sys.argv[1] == 'export':
+    if len(sys.argv) >= 2 and sys.argv[1] == 'serve':
+        import p3ditor_server
+        sys.exit(p3ditor_server.main(sys.argv[2:]))
+    elif len(sys.argv) >= 5 and sys.argv[1] == 'export':
         cmd_export(sys.argv[2], sys.argv[3], sys.argv[4])
     elif len(sys.argv) >= 5 and sys.argv[1] == 'bake':
         cmd_bake(sys.argv[2], sys.argv[3], sys.argv[4])

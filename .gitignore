@@ -26,3 +26,6 @@ RPL_GlassBottle.p3d
 
 # 35 MB videa do gitu nepatri
 textures/vvv.mp4
+
+# cache serveru: prevedene textury (paa->png), screenshoty z mostu, log
+.cache/

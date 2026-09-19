@@ -37,7 +37,10 @@ a mezi ostrovy je opravdu aspon --pad texelu (merene erozi masky).
 
     py tools/uv_pack.py model.json out.json [--size=1024] [--pad=8] [--angle=40]
                                             [--planar] [--no-split] [--no-key]
-                                            [--keep-uv] [--seam-tol=5]
+                                            [--keep-uv] [--seam-tol=5] [--jobs=N]
+
+--jobs=N   kolik procesu (vychozi: vsechna jadra). Rozbaleni ostrovu i skladani
+           jednotlivych variant bezi paralelne; --jobs=1 je puvodni sekvencni chod.
 
 --keep-uv UV NEPREPISUJE: vezme UV, ktere model uz ma (napr. autorske mapovani
 z generatoru - u vejce je klasicka mapa sveta lepsi nez cokoliv, co vymysli
@@ -60,12 +63,22 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 from collections import defaultdict, deque
 
 import numpy as np
 
 pts_g = None          # souradnice modelu pro hledani sevu (nastavi main)
+
+# Vykon (mereno na dverich LIAZu, 4.5k facet, 8 variant): puvodne 334 s, z toho
+# 247 s skladani (maska ostrova se kreslila po trojuhelniku pres np.meshgrid,
+# 1.1M volani) a 79 s rozbaleni (LSCM matice skladana v Pythonu po prvcich,
+# self_overlap opet meshgrid po trojuhelniku). Ted: masky kresli PIL (C),
+# LSCM je vektorizovane a resi se normalnimi rovnicemi pres SuperLU, prekryv
+# se pocita po blocich trojuhelniku, binarni hledani meritka startuje z odhadu
+# podle plochy misto 1e-9..1e6, a rozbaleni ostrovu i skladani variant jede
+# v procesech (--jobs). Vystupy a kontroly jsou stejne.
 
 
 # ----------------------------------------------------------------- ostrovy ----
@@ -226,25 +239,30 @@ def cut_set(tri, faces_idx):
         return cut, by_edge
 
     deg = defaultdict(int)
-    for a, b in cut:
-        deg[a] += 1
-        deg[b] += 1
+    inc = defaultdict(set)                        # vrchol -> hrany seva
+    for e in cut:
+        for v in e:
+            deg[v] += 1
+            inc[v].add(e)
     bverts = {v for e in boundary for v in e}
-    changed = True
-    while changed:                                # oriznout slepe vetve seva
-        changed = False
-        for e in sorted(cut):                     # sorted, ne poradi v mnozine:
-            if e not in cut or e in boundary:     # jinak vyjde jiny rez nez v JS
-                continue                          # portu, a hlavne: hrana uz
-                                                  # smazana v tomhle pruchodu by
-                                                  # jinak ubrala stupen podruhe
-            for v in e:
-                if deg[v] == 1 and v not in bverts:
-                    cut.discard(e)
-                    deg[e[0]] -= 1
-                    deg[e[1]] -= 1
-                    changed = True
-                    break
+    # Oriznout slepe vetve seva: list = vrchol stupne 1 mimo okraj, jeho jedina
+    # hrana jde pryc a soused se muze stat dalsim listem. Vysledek (jadro seva)
+    # nezavisi na poradi odebirani, takze staci zasobnik; puvodni pruchod
+    # "sorted(cut) dokud se neco meni" byl O(hran * delka vetve * log).
+    stack = [v for v in deg if deg[v] == 1 and v not in bverts]
+    while stack:
+        v = stack.pop()
+        if deg[v] != 1 or v in bverts:
+            continue
+        e = next(iter(inc[v]))
+        if e in boundary:                         # okraj se nikdy nestriha
+            continue
+        cut.discard(e)
+        for u in e:
+            deg[u] -= 1
+            inc[u].discard(e)
+            if u != v and deg[u] == 1 and u not in bverts:
+                stack.append(u)
     return cut, by_edge
 
 
@@ -281,9 +299,15 @@ def wedge_ids(tri, faces_idx, cut, by_edge):
     return out, len(remap)
 
 
+def wid_array(wid, faces_idx):
+    """(face, roh) -> UV vrchol jako pole F x 3, pro vektorizovane kroky."""
+    return np.array([[wid[(fi, 0)], wid[(fi, 1)], wid[(fi, 2)]] for fi in faces_idx],
+                    dtype=np.int64).reshape(-1, 3)
+
+
 # ---------------------------------------------------------------- rozbaleni ---
 
-def lscm(pts, tri, faces_idx, wid, nverts):
+def lscm(pts, tri, faces_idx, wid, nverts, widx=None):
     """Least squares conformal maps: mapovani, ktere co nejmin krivi uhly.
 
     Na kazdy trojuhelnik jedna komplexni Cauchy-Riemannova podminka
@@ -292,37 +316,42 @@ def lscm(pts, tri, faces_idx, wid, nverts):
     pribiji, zbytek dopocitaji nejmensi ctverce - bez pribiti by resenim bylo
     trivialni "vsechno v jednom bode".
     """
-    from scipy.sparse import coo_matrix
-    from scipy.sparse.linalg import lsqr
+    from scipy.sparse import coo_matrix, identity
+    from scipy.sparse.linalg import lsqr, spsolve
 
-    rows, cols, vals, r = [], [], [], 0
-    for fi in faces_idx:
-        p = pts[tri[fi]]
-        e1 = p[1] - p[0]
-        L = float(np.linalg.norm(e1))
-        n = np.cross(p[1] - p[0], p[2] - p[0])
-        ln = float(np.linalg.norm(n))
-        if L < 1e-12 or ln < 1e-16:
-            continue
-        e1 = e1 / L
-        e2 = np.cross(n / ln, e1)
-        loc = np.array([[0.0, 0.0], [L, 0.0],
-                        [float((p[2] - p[0]) @ e1), float((p[2] - p[0]) @ e2)]])
-        W = np.array([loc[2] - loc[1], loc[0] - loc[2], loc[1] - loc[0]])
-        w = 1.0 / math.sqrt(ln)
-        for k in range(3):
-            j = wid[(fi, k)]
-            rows += [r, r, r + 1, r + 1]
-            cols += [j, j + nverts, j, j + nverts]
-            vals += [W[k, 0] * w, -W[k, 1] * w, W[k, 1] * w, W[k, 0] * w]
-        r += 2
-    if r < 4:
+    if widx is None:
+        widx = wid_array(wid, faces_idx)
+    F = np.asarray(faces_idx, dtype=np.int64)
+    p = pts[tri[F]]                                     # F x 3 x 3
+    e1 = p[:, 1] - p[:, 0]
+    L = np.linalg.norm(e1, axis=1)
+    n = np.cross(e1, p[:, 2] - p[:, 0])
+    ln = np.linalg.norm(n, axis=1)
+    ok = (L >= 1e-12) & (ln >= 1e-16)
+    if int(ok.sum()) < 2:
         return None
+    p, e1, L, n, ln, wx = p[ok], e1[ok], L[ok], n[ok], ln[ok], widx[ok]
+    e1n = e1 / L[:, None]
+    e2 = np.cross(n / ln[:, None], e1n)
+    d = p[:, 2] - p[:, 0]
+    loc = np.zeros((len(p), 3, 2))                      # trojuhelnik v jeho rovine
+    loc[:, 1, 0] = L
+    loc[:, 2, 0] = (d * e1n).sum(axis=1)
+    loc[:, 2, 1] = (d * e2).sum(axis=1)
+    W = np.stack([loc[:, 2] - loc[:, 1], loc[:, 0] - loc[:, 2], loc[:, 1] - loc[:, 0]],
+                 axis=1)                                # F x 3 x 2
+    w = 1.0 / np.sqrt(ln)
+    r = 2 * len(p)
+    row0 = np.repeat(np.arange(len(p), dtype=np.int64) * 2, 3)
+    j = wx.reshape(-1)
+    W0 = (W[:, :, 0] * w[:, None]).reshape(-1)
+    W1 = (W[:, :, 1] * w[:, None]).reshape(-1)
+    rows = np.concatenate([row0, row0, row0 + 1, row0 + 1])
+    cols = np.concatenate([j, j + nverts, j, j + nverts])
+    vals = np.concatenate([W0, -W1, W1, W0])
 
     vpos = np.zeros((nverts, 3))
-    for fi in faces_idx:
-        for k in range(3):
-            vpos[wid[(fi, k)]] = pts[tri[fi, k]]
+    vpos[wx.reshape(-1)] = p.reshape(-1, 3)
     c = vpos.mean(axis=0)
     i0 = int(np.argmax(((vpos - c) ** 2).sum(axis=1)))       # dva nejvzdalenejsi
     i1 = int(np.argmax(((vpos - vpos[i0]) ** 2).sum(axis=1)))
@@ -330,29 +359,45 @@ def lscm(pts, tri, faces_idx, wid, nverts):
         return None
     dist = float(np.linalg.norm(vpos[i1] - vpos[i0]))
     pin = {i0: (0.0, 0.0), i1: (dist, 0.0)}
-    free = [i for i in range(nverts) if i not in pin]
-    if not free:
+    free = np.array([i for i in range(nverts) if i not in pin], dtype=np.int64)
+    if not len(free):
         return None
 
-    A = coo_matrix((vals, (rows, cols)), shape=(r, 2 * nverts)).tocsc()
-    b = np.zeros(r)
+    A = coo_matrix((vals, (rows, cols)), shape=(r, 2 * nverts)).tocsr()
+    xp = np.zeros(2 * nverts)
     for v, (pu, pv) in pin.items():
-        b -= A[:, v].toarray().ravel() * pu + A[:, v + nverts].toarray().ravel() * pv
-    Af = A[:, free + [v + nverts for v in free]]
-    sol = lsqr(Af, b, atol=1e-10, btol=1e-10, iter_lim=4000)[0]
+        xp[v], xp[v + nverts] = pu, pv
+    b = -(A @ xp)
+    Af = A[:, np.concatenate([free, free + nverts])].tocsc()
+    # Nejmensi ctverce pres normalni rovnice (ridka SPD matice, SuperLU): u
+    # ostrovu s tisici vrcholy potreboval lsqr tisice iteraci; drobna
+    # regularizace drzi nepouzite vrcholy (degenerovane facy) v nule.
+    sol = None
+    try:
+        AtA = (Af.T @ Af).tocsc()
+        sol = spsolve(AtA + 1e-12 * identity(AtA.shape[0], format="csc"), Af.T @ b)
+        if not np.isfinite(sol).all():
+            sol = None
+    except Exception:
+        sol = None
+    if sol is None:
+        sol = lsqr(Af, b, atol=1e-10, btol=1e-10, iter_lim=4000)[0]
 
     uv = np.zeros((nverts, 2))
-    for k, v in enumerate(free):
-        uv[v] = (sol[k], sol[len(free) + k])
-    for v, p in pin.items():
-        uv[v] = p
+    uv[free, 0] = sol[:len(free)]
+    uv[free, 1] = sol[len(free):]
+    for v, q in pin.items():
+        uv[v] = q
     return uv if np.isfinite(uv).all() else None
 
 
-def planar_uv(pts, tri, faces_idx, wid, nverts, nrm, area):
+def planar_uv(pts, tri, faces_idx, wid, nverts, nrm, area, widx=None):
     """Zaloha: promitnout do roviny prumerne normaly (presne jen na rovine)."""
-    w = area[faces_idx]
-    n = (nrm[faces_idx] * w[:, None]).sum(axis=0)
+    if widx is None:
+        widx = wid_array(wid, faces_idx)
+    F = np.asarray(faces_idx, dtype=np.int64)
+    w = area[F]
+    n = (nrm[F] * w[:, None]).sum(axis=0)
     ln = np.linalg.norm(n)
     n = n / ln if ln > 1e-20 else np.array([0.0, 0.0, 1.0])
     helper = np.array([0.0, 1.0, 0.0]) if abs(n[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
@@ -360,32 +405,33 @@ def planar_uv(pts, tri, faces_idx, wid, nverts, nrm, area):
     e1 /= max(np.linalg.norm(e1), 1e-30)
     e2 = np.cross(n, e1)
     uv = np.zeros((nverts, 2))
-    for fi in faces_idx:
-        for k in range(3):
-            p = pts[tri[fi, k]]
-            uv[wid[(fi, k)]] = (float(p @ e1), float(p @ e2))
+    P = pts[tri[F]].reshape(-1, 3)
+    uv[widx.reshape(-1)] = np.stack([P @ e1, P @ e2], axis=1)
     return uv
 
 
-def uv_areas(uv, tri, faces_idx, wid):
-    out = np.empty(len(faces_idx))
-    for i, fi in enumerate(faces_idx):
-        a, b, c = (uv[wid[(fi, k)]] for k in range(3))
-        out[i] = 0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
-    return out
+def uv_areas(uv, tri, faces_idx, wid, widx=None):
+    if widx is None:
+        widx = wid_array(wid, faces_idx)
+    P = uv[widx]                                        # F x 3 x 2
+    a, b, c = P[:, 0], P[:, 1], P[:, 2]
+    return 0.5 * ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1])
+                  - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]))
 
 
-def finish_chart(uv, tri, faces_idx, wid, area):
+def finish_chart(uv, tri, faces_idx, wid, area, widx=None):
     """Zrcadlo podle orientace, meritko na skutecnou plochu, PCA do lezata."""
-    ua = uv_areas(uv, tri, faces_idx, wid)
+    if widx is None:
+        widx = wid_array(wid, faces_idx)
+    ua = uv_areas(uv, tri, faces_idx, wid, widx)
     if ua.sum() < 0:                              # LSCM muze vyjit zrcadlove
         uv = uv * np.array([-1.0, 1.0])
         ua = -ua
     flips = int((ua < 0).sum())
     tot = float(np.abs(ua).sum())
     if tot > 1e-20:
-        uv = uv * math.sqrt(float(area[faces_idx].sum()) / tot)
-    used = sorted({wid[(fi, k)] for fi in faces_idx for k in range(3)})
+        uv = uv * math.sqrt(float(area[np.asarray(faces_idx, dtype=np.int64)].sum()) / tot)
+    used = np.unique(widx)
     if len(used) > 2:
         uv = uv @ min_area_rotation(uv[used]).T
     uv = uv - uv[used].min(axis=0)
@@ -415,27 +461,44 @@ def min_area_rotation(P, step=2.0):
     return best[1]
 
 
-def self_overlap(uv, tri, faces_idx, wid, ext, res=200):
-    """Podil plochy ostrova, kterou si narokuji dva jeho vlastni trojuhelniky."""
+def self_overlap(uv, tri, faces_idx, wid, ext, res=200, widx=None):
+    """Podil plochy ostrova, kterou si narokuji dva jeho vlastni trojuhelniky.
+
+    Stejny test stredu bunky jako drive, jen po blocich trojuhelniku (serazenych
+    podle y, aby blok pokryval maly kus mrizky) misto meshgridu na kazdy zvlast.
+    """
+    if widx is None:
+        widx = wid_array(wid, faces_idx)
     s = res / max(float(ext.max()), 1e-12)
-    cnt = np.zeros((int(ext[1] * s) + 2, int(ext[0] * s) + 2), np.int16)
-    for fi in faces_idx:
-        p = np.array([uv[wid[(fi, k)]] for k in range(3)]) * s
-        x0, y0 = np.floor(p.min(axis=0)).astype(int)
-        x1, y1 = np.ceil(p.max(axis=0)).astype(int) + 1
-        x0, y0 = max(int(x0), 0), max(int(y0), 0)
-        x1, y1 = min(int(x1), cnt.shape[1]), min(int(y1), cnt.shape[0])
+    H, W = int(ext[1] * s) + 2, int(ext[0] * s) + 2
+    cnt = np.zeros((H, W), np.int32)
+    P = uv[widx] * s                                    # F x 3 x 2
+    if not len(P):
+        return 0.0
+    gx, gy = np.arange(W) + 0.5, np.arange(H) + 0.5
+    order = np.argsort(P[:, :, 1].min(axis=1), kind="stable")
+    chunk = int(max(8, min(96, 3e6 // max(H * W, 1))))
+    for c0 in range(0, len(P), chunk):
+        Q = P[order[c0:c0 + chunk]]
+        x0 = max(int(np.floor(Q[:, :, 0].min())), 0)
+        x1 = min(int(np.ceil(Q[:, :, 0].max())) + 1, W)
+        y0 = max(int(np.floor(Q[:, :, 1].min())), 0)
+        y1 = min(int(np.ceil(Q[:, :, 1].max())) + 1, H)
         if x1 <= x0 or y1 <= y0:
             continue
-        gx, gy = np.meshgrid(np.arange(x0, x1) + .5, np.arange(y0, y1) + .5)
-        d = np.stack([gx, gy], 2) - p[0]
-        e1, e2 = p[1] - p[0], p[2] - p[0]
-        den = e1[0] * e2[1] - e1[1] * e2[0]
-        if abs(den) < 1e-12:
+        e1, e2 = Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0]
+        den = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+        ok = np.abs(den) >= 1e-12
+        if not ok.any():
             continue
-        a = (d[..., 0] * e2[1] - d[..., 1] * e2[0]) / den
-        bb = (e1[0] * d[..., 1] - e1[1] * d[..., 0]) / den
-        cnt[y0:y1, x0:x1] += ((a >= 0) & (bb >= 0) & (a + bb <= 1)).astype(np.int16)
+        Q, e1, e2, den = Q[ok], e1[ok], e2[ok], den[ok]
+        X = gx[x0:x1][None, None, :]
+        Y = gy[y0:y1][None, :, None]
+        dx = X - Q[:, 0, 0][:, None, None]
+        dy = Y - Q[:, 0, 1][:, None, None]
+        a = (dx * e2[:, 1][:, None, None] - dy * e2[:, 0][:, None, None]) / den[:, None, None]
+        bb = (e1[:, 0][:, None, None] * dy - e1[:, 1][:, None, None] * dx) / den[:, None, None]
+        cnt[y0:y1, x0:x1] += ((a >= 0) & (bb >= 0) & (a + bb <= 1)).sum(axis=0)
     tot = int((cnt > 0).sum())
     return (int((cnt > 1).sum()) / tot) if tot else 0.0
 
@@ -555,11 +618,20 @@ def flatten_chart(pts, tri, nrm, area, faces_idx, planar=False, split=True,
     """
     cut, by_edge = cut_set(tri, faces_idx)
     wid, nv = wedge_ids(tri, faces_idx, cut, by_edge)
-    uv = None if planar else lscm(pts, tri, faces_idx, wid, nv)
+    widx = wid_array(wid, faces_idx)
+    uv = None if planar else lscm(pts, tri, faces_idx, wid, nv, widx)
     if uv is None:
-        uv = planar_uv(pts, tri, faces_idx, wid, nv, nrm, area)
-    uv, ext, flips = finish_chart(uv, tri, faces_idx, wid, area)
-    ov = self_overlap(uv, tri, faces_idx, wid, ext)
+        uv = planar_uv(pts, tri, faces_idx, wid, nv, nrm, area, widx)
+    uv, ext, flips = finish_chart(uv, tri, faces_idx, wid, area, widx)
+    # LSCM na spatne podminenem ostrovu (jehla, temer nulova plocha) obcas
+    # vyleti do kilometru: pas dlouhy vic nez 40x odmocnina plochy neni
+    # rozbaleni, ale numerika. Takovy ostrov jde planarne.
+    a3 = float(area[np.asarray(faces_idx, dtype=np.int64)].sum())
+    if not planar and (not np.isfinite(ext).all()
+                       or float(ext.max()) > 40.0 * math.sqrt(max(a3, 1e-12)) + 0.05):
+        uv = planar_uv(pts, tri, faces_idx, wid, nv, nrm, area, widx)
+        uv, ext, flips = finish_chart(uv, tri, faces_idx, wid, area, widx)
+    ov = self_overlap(uv, tri, faces_idx, wid, ext, widx=widx)
     aspect = float(ext.max() / max(ext.min(), 1e-12))
     # force = kolik urovni se deli BEZ ohledu na prahy. Kruhovy ostrov (cepicka
     # vejce) ma pomer stran 1 a nelezi sam na sobe, takze ho nic nerozdeli - jen
@@ -574,9 +646,9 @@ def flatten_chart(pts, tri, nrm, area, faces_idx, planar=False, split=True,
                 out += flatten_chart(pts, tri, nrm, area, p, planar, split,
                                      max_aspect, force, axis, depth + 1)
             return out
-    return [{"faces": faces_idx, "wid": wid, "uv": uv, "ext": ext,
+    return [{"faces": faces_idx, "wid": wid, "widx": widx, "uv": uv, "ext": ext,
              "flips": flips, "overlap": ov,
-             "area3d": float(area[faces_idx].sum())}]
+             "area3d": float(area[np.asarray(faces_idx, dtype=np.int64)].sum())}]
 
 
 # ----------------------------------------------------------------- skladani ---
@@ -668,44 +740,41 @@ def corner_px(c, origin, scale, fi, k):
 
 
 def fill_tris(grid, polys):
-    """Vypln trojuhelniky (souradnice v bunkach mrizky) do bool pole."""
+    """Vypln trojuhelniky (souradnice v bunkach mrizky, stred bunky = +0.5) do
+    bool pole. Kresli PIL (C); posun o -0.5 prevadi stredy bunek na jeho
+    celociselne pixely. Na masky s gutterem je to presne dost, a je to
+    ~50x rychlejsi nez meshgrid na kazdy trojuhelnik."""
+    from PIL import Image, ImageDraw
     H, W = grid.shape
-    for p in polys:
-        x0 = max(int(np.floor(p[:, 0].min())), 0)
-        x1 = min(int(np.ceil(p[:, 0].max())) + 1, W)
-        y0 = max(int(np.floor(p[:, 1].min())), 0)
-        y1 = min(int(np.ceil(p[:, 1].max())) + 1, H)
-        if x1 <= x0 or y1 <= y0:
-            continue
-        e1, e2 = p[1] - p[0], p[2] - p[0]
-        den = e1[0] * e2[1] - e1[1] * e2[0]
-        if abs(den) < 1e-12:
-            continue
-        gx, gy = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
-        d = np.stack([gx, gy], axis=2) - p[0]
-        a = (d[..., 0] * e2[1] - d[..., 1] * e2[0]) / den
-        b = (e1[0] * d[..., 1] - e1[1] * d[..., 0]) / den
-        grid[y0:y1, x0:x1] |= (a >= -1e-9) & (b >= -1e-9) & (a + b <= 1 + 1e-9)
+    P = np.asarray(polys, dtype=float)
+    if H <= 0 or W <= 0 or P.size == 0:
+        return grid
+    im = Image.new("L", (W, H), 0)
+    dr = ImageDraw.Draw(im)
+    for p in (P - 0.5).reshape(-1, 3, 2).tolist():
+        dr.polygon([(p[0][0], p[0][1]), (p[1][0], p[1][1]), (p[2][0], p[2][1])], fill=1)
+    grid |= np.asarray(im, dtype=np.uint8).astype(bool)
     return grid
 
 
-def chart_mask(c, s, cell, pad_cells, rot):
-    """Maska ostrova v mrizce packeru, nafouknuta o gutter."""
+def chart_mask(c, s, cell, pad_cells, rot, limit=None):
+    """Maska ostrova v mrizce packeru, nafouknuta o gutter. limit = strana
+    mrizky: co se do ni nevejde, vrati None BEZ kresleni (zdegenerovany ostrov
+    o kilometrech by jinak alokoval obri obrazek - MemoryError na podvozku)."""
     from scipy import ndimage
     g = s / cell
     ext = c["ext"][::-1] if rot else c["ext"]
     w = int(math.ceil(ext[0] * g)) + 2 * pad_cells
     h = int(math.ceil(ext[1] * g)) + 2 * pad_cells
-    grid = np.zeros((h, w), bool)
-    off = np.array([pad_cells, pad_cells], float)
-    polys = []
-    for fi in c["faces"]:
-        q = np.array([c["uv"][c["wid"][(fi, k)]] * g for k in range(3)])
-        if rot:
-            q = q[:, ::-1]
-        polys.append(q + off)
-    fill_tris(grid, polys)
-    return ndimage.binary_dilation(grid, np.ones((3, 3), bool), iterations=pad_cells)
+    if limit is not None and max(w, h) > limit:
+        return None
+    q = c["uv"][c["widx"]] * g                         # F x 3 x 2
+    if rot:
+        q = q[:, :, ::-1]
+    grid = fill_tris(np.zeros((h, w), bool), q + pad_cells)
+    # ctvercova dilatace o pad_cells = maximum_filter s oknem 2p+1 (separabilni,
+    # jeden pruchod misto p iteraci 3x3)
+    return ndimage.maximum_filter(grid.astype(np.uint8), size=2 * pad_cells + 1) > 0
 
 
 def raster_pack(charts, size, pad, res=None):
@@ -718,17 +787,23 @@ def raster_pack(charts, size, pad, res=None):
     """
     from scipy.signal import fftconvolve
     n = len(charts)
-    res = res or (256 if n <= 80 else 160)
+    # Jemnejsi mriz = mensi ztrata na zaokrouhleni ostrovu na bunky; drive 160
+    # bunek kvuli casu, s PIL maskami je 256 levne. Gutter v bunkach bez +1:
+    # PIL vyplnuje trojuhelnik vcetne okrajovych bunek, takze maska uz je o
+    # pul bunky "tlustsi" a zadny tenky trojuhelnik nevypadne (stary test
+    # stredu bunky tenke prouzky preskakoval - odtud prekryvy a poruseny
+    # gutter v kontrole, ktere ted vychazeji 0).
+    res = res or 256
     cell = size / res
-    pad_cells = int(math.ceil(pad / cell)) + 1
+    pad_cells = max(1, int(math.ceil(pad / cell)))
 
     def attempt(sc):
         masks = []
         for c in charts:
             mm = []
             for rot in (0, 1):
-                m = chart_mask(c, sc, cell, pad_cells, rot)
-                mm.append(None if max(m.shape) > res else m.astype(np.float32))
+                m = chart_mask(c, sc, cell, pad_cells, rot, limit=res)
+                mm.append(None if m is None else m.astype(np.float32))
             if mm[0] is None and mm[1] is None:
                 return None
             masks.append(mm)
@@ -757,46 +832,64 @@ def raster_pack(charts, size, pad, res=None):
             out[i] = ((x + pad_cells) * cell, (y + pad_cells) * cell, rot)
         return out
 
-    lo, hi, best = 1e-9, 1e6, None
+    # Meze z plochy: vic nez 100 % listu se nikdy nezaplni, takze meritko je
+    # nejvys size/sqrt(plocha); dolni odhad odpovida 4 % zaplneni a kdyz ani ten
+    # neprojde, puli se dal. Puvodni 1e-9..1e6 stalo 15 pokusu, tohle ~8.
+    a3 = sum(c["area3d"] for c in charts)
+    hi = size / math.sqrt(max(a3, 1e-30))
+    lo, best = hi * 0.2, None
+    for _ in range(24):
+        got = attempt(lo)
+        if got is not None:
+            best = (lo, got)
+            break
+        hi, lo = lo, lo * 0.5
+    if best is None:
+        return None
     for _ in range(22):
+        if hi / lo < 1.005:
+            break
         sc = math.sqrt(lo * hi)
         got = attempt(sc)
         if got is None:
             hi = sc
         else:
             lo, best = sc, (sc, got)
-        if hi / lo < 1.002:
-            break
     return best
 
 
 # ------------------------------------------------------------------ vystup ----
 
-def rasterize(charts, origins, size, scale, only=None):
-    """Maska ostrovu (index+1). only = kreslit jen jeden ostrov."""
+def chart_px(c, origin, scale):
+    """UV vsech rohu ostrova v texelech listu, F x 3 x 2 (jako corner_px)."""
+    p = c["uv"][c["widx"]] * scale
+    if origin[2]:
+        p = p[:, :, ::-1]
+    return p + np.array([origin[0], origin[1]])
+
+
+def rasterize(charts, origins, size, scale, only=None, counts=None):
+    """Maska ostrovu (index+1). only = kreslit jen jeden ostrov. counts (int
+    pole size x size) dostane +1 za kazdy ostrov, ktery texel pokryva - z toho
+    je videt, co si narokuji dva ostrovy, bez kresleni kazdeho zvlast."""
     lab = np.zeros((size, size), np.int32)
     for ci, c in enumerate(charts):
         if only is not None and ci != only:
             continue
-        for fi in c["faces"]:
-            p = np.array([corner_px(c, origins[ci], scale, fi, k) for k in range(3)])
-            x0 = max(int(np.floor(p[:, 0].min())), 0)
-            x1 = min(int(np.ceil(p[:, 0].max())) + 1, size)
-            y0 = max(int(np.floor(p[:, 1].min())), 0)
-            y1 = min(int(np.ceil(p[:, 1].max())) + 1, size)
-            if x1 <= x0 or y1 <= y0:
-                continue
-            gx, gy = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
-            d = np.stack([gx, gy], axis=2) - p[0]
-            e1, e2 = p[1] - p[0], p[2] - p[0]
-            den = e1[0] * e2[1] - e1[1] * e2[0]
-            if abs(den) < 1e-12:
-                continue
-            a = (d[..., 0] * e2[1] - d[..., 1] * e2[0]) / den
-            b = (e1[0] * d[..., 1] - e1[1] * d[..., 0]) / den
-            m = (a >= -1e-9) & (b >= -1e-9) & (a + b <= 1 + 1e-9)
-            sub = lab[y0:y1, x0:x1]
-            sub[m] = ci + 1
+        P = chart_px(c, origins[ci], scale)
+        if not len(P):
+            continue
+        x0 = max(int(np.floor(P[:, :, 0].min())), 0)
+        x1 = min(int(np.ceil(P[:, :, 0].max())) + 1, size)
+        y0 = max(int(np.floor(P[:, :, 1].min())), 0)
+        y1 = min(int(np.ceil(P[:, :, 1].max())) + 1, size)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        m = fill_tris(np.zeros((y1 - y0, x1 - x0), bool), P - np.array([x0, y0], float))
+        sub = lab[y0:y1, x0:x1]
+        sub[m] = ci + 1
+        if counts is not None:
+            counts[y0:y1, x0:x1] += m
     return lab
 
 
@@ -995,7 +1088,7 @@ def charts_from_uv(faces, tri, size):
                     uv.append(np.array(key, dtype=float))
                 wid[(fi, k)] = seen[key]
         P = np.array(uv)
-        out.append({"faces": g, "wid": wid, "uv": np.array(uv),
+        out.append({"faces": g, "wid": wid, "widx": wid_array(wid, g), "uv": np.array(uv),
                     "ext": np.maximum(P.max(axis=0) - P.min(axis=0), 1e-9),
                     "flips": 0, "overlap": 0.0,
                     "area3d": float(sum(0.5 * np.linalg.norm(np.cross(
@@ -1008,21 +1101,50 @@ def charts_from_uv(faces, tri, size):
 
 # -------------------------------------------------------------------- main ----
 
+_W = {}               # data modelu v pracovnim procesu (nastavi _init_worker)
+
+
+def _init_worker(pts, tri, nrm, area):
+    """Jednou na proces misto v kazdem ukolu: body, trojuhelniky, normaly, plochy."""
+    global pts_g
+    _W["pts"], _W["tri"], _W["nrm"], _W["area"] = pts, tri, nrm, area
+    pts_g = pts
+
+
+def _flatten_task(job):
+    ti, g, planar, split, ma, force, axis = job
+    return ti, flatten_chart(_W["pts"], _W["tri"], _W["nrm"], _W["area"], g,
+                             planar, split, ma, force, axis)
+
+
+def _pack_task(job):
+    ti, cs, size, pad, bbox = job
+    if bbox:
+        got = pack(cs, size, pad)
+        if got:
+            sc, place, _ = got
+            got = (sc, [(x + 2 * pad, y + 2 * pad, r) for (x, y, r) in place])
+    else:
+        got = raster_pack(cs, size, pad)
+    return ti, got
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     flags = {a for a in sys.argv[1:] if a.startswith("--") and "=" not in a}
     opt = {"size": 1024, "pad": 8, "angle": 40.0, "max-aspect": 4.0,
-           "seam-tol": 5.0}
+           "seam-tol": 5.0, "jobs": 0}
     for a in sys.argv[1:]:
         if a.startswith("--") and "=" in a:
             k, _, v = a[2:].partition("=")
             if k in opt:
-                opt[k] = int(v) if k in ("size", "pad") else float(v)
+                opt[k] = int(v) if k in ("size", "pad", "jobs") else float(v)
     if len(args) < 2:
         print(__doc__)
         return 2
     size, pad = int(opt["size"]), int(opt["pad"])
     planar, split = "--planar" in flags, "--no-split" not in flags
+    jobs_n = int(opt["jobs"]) if int(opt["jobs"]) > 0 else (os.cpu_count() or 1)
 
     d = json.load(open(args[0]))
     pts = np.array(d["pts"], dtype=float)
@@ -1041,20 +1163,6 @@ def main():
     groups = build_charts(pts, tri, nrm, opt["angle"])
     print(f"facet {len(faces)}, skupin {len(groups)} (mez úhlu {opt['angle']:.0f}°)")
 
-    def build(max_aspect, force=0, axis=0):
-        cs = []
-        for g in groups:
-            cs += flatten_chart(pts, tri, nrm, area, g, planar, split, max_aspect,
-                                force, axis)
-        if "--bbox-pack" in flags:
-            got = pack(cs, size, pad)
-            if got:
-                sc, place, _ = got
-                got = (sc, [(x + 2 * pad, y + 2 * pad, r) for (x, y, r) in place])
-        else:
-            got = raster_pack(cs, size, pad)
-        return (cs, got)
-
     # Dlouhy uzky ostrov urcuje meritko cele textury a pod nim zustane prazdno,
     # rozdeleny se sklada lip - ale kazdy rez je dalsi sev v texture. Zkusi se
     # nekolik mezi a vezme se ta nejmensi, ktera je na 95 % nejlepsi hustoty:
@@ -1065,9 +1173,39 @@ def main():
     else:
         tries = [(1e9, 0, 0), (4.0, 0, 0), (2.5, 0, 0), (1.6, 0, 0),
                  (1e9, 1, 0), (1e9, 2, 0), (1e9, 1, 1), (1e9, 2, 1)]
+
+    # Dve paralelni faze pres vsechna jadra: rozbaleni kazde skupiny v kazde
+    # variante (ukoly jsou na sobe nezavisle), pak skladani kazde varianty
+    # (binarni hledani meritka je uvnitr sekvencni, varianty vedle sebe).
+    flat_jobs = [(ti, g, planar, split, ma, force, axis)
+                 for ti, (ma, force, axis) in enumerate(tries) for g in groups]
+    pool = None
+    if jobs_n > 1 and len(flat_jobs) > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        pool = ProcessPoolExecutor(max_workers=min(jobs_n, len(flat_jobs)),
+                                   initializer=_init_worker,
+                                   initargs=(pts, tri, nrm, area))
+
+    def run_map(fn, items, chunksize):
+        if pool is None:
+            _init_worker(pts, tri, nrm, area)
+            return [fn(x) for x in items]
+        return list(pool.map(fn, items, chunksize=chunksize))
+
+    per_try = [[] for _ in tries]
+    for ti, cs in run_map(_flatten_task, flat_jobs,
+                          max(1, len(flat_jobs) // (max(jobs_n, 1) * 16))):
+        per_try[ti] += cs
+    pack_jobs = [(ti, per_try[ti], size, pad, "--bbox-pack" in flags)
+                 for ti in range(len(tries))]
+    packed = dict(run_map(_pack_task, pack_jobs, 1))
+    if pool is not None:
+        pool.shutdown()
+    print(f"({len(flat_jobs)} rozbalení + {len(tries)} skládání na {jobs_n} procesech)")
+
     runs = []
-    for ma, force, axis in tries:
-        cs, got = build(ma, force, axis)
+    for ti, (ma, force, axis) in enumerate(tries):
+        cs, got = per_try[ti], packed.get(ti)
         if not got:
             continue
         runs.append((ma, cs, got))
@@ -1124,7 +1262,8 @@ def report(d, faces, tri, pts, charts, origins, scale, size, pad, args, flags,
           f"jeho plochy, nad 0.1 % je "
           f"{sum(1 for c in charts if c['overlap'] > 0.001)} z {len(charts)}")
 
-    lab = rasterize(charts, origins, size, scale)
+    cnt = np.zeros((size, size), np.int32)
+    lab = rasterize(charts, origins, size, scale, counts=cnt)
     if dens is None:
         dens = scale
         if keep:                       # scale je tady jen prevod UV->texel;
@@ -1135,21 +1274,18 @@ def report(d, faces, tri, pts, charts, origins, scale, size, pad, args, flags,
                   f"({1000.0 / dens:.3f} mm na texel)")
     print(f"vyplněno {int((lab > 0).sum()) / (size * size) * 100:.1f} % listu "
           f"(zbytek je gutter a prázdno mezi ostrovy)")
-    over, acc = 0, np.zeros((size, size), np.int32)
-    for ci in range(len(charts)):
-        one = rasterize(charts, origins, size, scale, only=ci) > 0
-        over += int((acc & one).sum())
-        acc |= one.astype(np.int32)
-    print(f"texelů nárokovaných dvěma ostrovy: {over}")
+    print(f"texelů nárokovaných dvěma ostrovy: {int((cnt > 1).sum())}")
 
+    # Gutter: texel porusuje, kdyz ma do vzdalenosti pad (Cebysevovsky, jako
+    # pad iteraci 3x3 dilatace) texel JINEHO ostrova. Jeden max/min filtr pres
+    # cely list misto dilatace kazdeho ostrova zvlast (u 1500 ostrovu na
+    # 2048 px to byly minuty).
     from scipy import ndimage
-    touch = 0
-    for ci in range(len(charts)):
-        one = (lab == ci + 1)
-        if not one.any():
-            continue
-        ring = ndimage.binary_dilation(one, np.ones((3, 3), bool), iterations=pad)
-        touch += int((ring & (lab > 0) & (lab != ci + 1)).sum())
+    occ = lab > 0
+    big = np.iinfo(np.int32).max
+    hi_lab = ndimage.maximum_filter(lab, size=2 * pad + 1)
+    lo_lab = ndimage.minimum_filter(np.where(occ, lab, big), size=2 * pad + 1)
+    touch = int((occ & ((hi_lab != lab) | (lo_lab != lab))).sum())
     print(f"porušení gutteru ({pad} texelů): {touch}")
 
     json.dump({"flipX": d.get("flipX", True), "pts": d["pts"], "faces": faces,

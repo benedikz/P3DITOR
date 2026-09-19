@@ -1,7 +1,91 @@
 # P3DITOR — DayZ mini-CAD
 
 Toolchain pro tvorbu a úpravu DayZ MLOD modelů (.p3d) bez Object Builderu:
-jednosouborový HTML editor (WebGL) + Python export/bake.
+jednosouborový HTML editor (WebGL) + Python export/bake, a **vozidlový režim**
+se serverem, který editoru zpřístupní P:\ a Claudovi dálkové ovládání.
+
+## Vozidlový režim: `py mlod_edit.py serve [model.p3d]` (nebo `P3DITOR.bat`)
+
+```
+py mlod_edit.py serve                                  # editor na http://127.0.0.1:8765/
+py mlod_edit.py serve C:\repos\...\DZO_Liaz706.p3d     # rovnou s modelem
+py p3ditor_ctl.py help                                 # dálkové ovládání (Claude)
+```
+
+Server (`p3ditor_server.py`) parsuje celý MLOD (`p3dlib/mlod.py`: všechny LODy,
+flagy, normály, selekce i s váhami, `#Mass#`, `#Property#`, `#SharpEdges#`,
+neznámé TAGGy syrově), přečte `model.cfg` a `config.cpp` nad modelem
+(`p3dlib/cfg.py`: třídy s dědičností, `rad 90`, `#include`), převádí `.paa` na PNG
+přes ImageToPAA (`p3dlib/paa.py`, cache v `.cache/tex`), parsuje `.rvmat` a z ODOL
+(binarizovaných vanilla p3d) přečte hlavičku s obálkou (`p3dlib/odol.py`).
+Cesty `\dz\...`, `\DZO_Vehicles\...` řeší přes P:\ a přes prefixy odvozené z toho,
+kde model leží (model otevřený z repa bere textury z repa, ne ze zastaralé kopie
+na P:\).
+
+Editor (`editor/veh/*.js`, vkládá se do stránky za sochařský skript) pozná
+vozidlo (geometry `class=vehicle`, `wheel_*`/`pos_driver` v paměti, proxy kol
+a dveří, animace v model.cfg, `SimulationModule` v configu) a ukáže:
+
+- **LODy** — všechny, přepínání viditelnosti a aktivního LODu (`1–9`, `0` paměť);
+  vizuální LOD texturovaně s rvmat stínováním (normálová mapa, spekulár, emise,
+  `_ca` průhlednost, `hiddenSelections` z configu, „Světla“ = `*_e.rvmat`),
+  geometrické LODy průsvitně barevně po komponentách s hranami, paměťové body
+  s popisky, dvoubodové selekce jako osy.
+- **Selekce** — seznam, klik na model vybere selekci facy (další klik cykluje,
+  Shift přidá), Ctrl+klik sbírá facety/body ručně → nová selekce / přidat /
+  odebrat, přejmenovat, smazat, izolovat („Jen výběr“).
+- **Proxy** — rámečky (X červená, Y zelená, Z modrá) + načtený mesh proxy modelu
+  (MLOD), u vanilla ODOL proxy drátěná obálka; pozice/rotace/cesta k editaci,
+  přidat, smazat, kopírovat do jiného LODu. Rotace je **relativní k vozidlu**
+  (identita = 0,0,0), takže se čte stejně jako v Object Builderu.
+- **Paměťové body** — souřadnice k editaci, přidat bod/osu, duplikovat, zrcadlit X,
+  tažení šipkami gizma nebo klávesovými šipkami (Shift 5 cm, Alt 1 mm).
+- **Vlastnosti a hmotnost** — `#Property#` tabulka, celková hmotnost, hmotnost
+  po komponentách, těžiště.
+- **Materiály** — skupiny textura·rvmat, detail rvmatu (stage po stage), změna
+  textury/rvmatu facet, tabulka hiddenSelections s indexy (ty, které používá
+  `UpdateLights`), kontrola `sections[]` z model.cfg.
+- **Animace** — kostra a animace z model.cfg: posuvník na každý zdroj
+  (`DoorsDriver`, `wheel*`, `damper*`, `turn*`, `steeringwheel`…), tlačítka
+  Otevřít/Zavřít dveře, Točit koly; rotation/rotationX|Y|Z/translation*/direct/
+  hide, hierarchie kostí, vážené selekce; proxy (dveře, kola) se hýbou s kostí.
+- **Uložení** — `Uložit` přepíše .p3d (záloha `*.bak_YYYYmmdd_HHMMSS`), `Uložit
+  jako` kamkoliv. Nezměněný model se uloží **bajt po bajtu shodně** (hodnoty
+  v toleranci JSON zaokrouhlení se přichytí k původním bitům), ověřeno na
+  LIAZu, kolech i dveřích.
+
+**Souřadnice** jsou v UI **engine** (+X vpravo, +Y nahoru, +Z vpřed — co vrací
+`GetMemoryPointPos`), soubor je totéž otočené o 180° kolem Y; přepínač
+v Zobrazení. Zobrazení má +X vpravo a −Z do hloubky, takže dveře řidiče jsou
+vlevo, jako ve hře.
+
+### Most pro Claude: `p3ditor_ctl.py`
+
+Stránka se serveru hlásí (long-poll `/api/poll`); `py p3ditor_ctl.py …` pošle
+příkaz a počká na výsledek. Uživatel vidí totéž okno, každý příkaz je v logu
+(sekce Claude) a v indikátoru vlevo dole.
+
+```
+py p3ditor_ctl.py status | state | shot out.png [1600 900]
+py p3ditor_ctl.py open <model.p3d>
+py p3ditor_ctl.py cam fit [selekce] | cam yaw=.. pitch=.. dist=.. target=x,y,z | look from=x,y,z at=x,y,z
+py p3ditor_ctl.py lod geometry | show 1,geometry --only | hide memory
+py p3ditor_ctl.py select dmgZone_front glass | select none
+py p3ditor_ctl.py anim DoorsDriver 1 | anim reset | raw anim.doors '{"open":true}'
+py p3ditor_ctl.py mem set refill 1.2 0.9 -0.6 | mem del jmeno
+py p3ditor_ctl.py proxy list | proxy set <sel> pos=x,y,z rot=rx,ry,rz | proxy del <sel>
+py p3ditor_ctl.py prop set class vehicle | view labels=0 wire=1 | say "text" | mark x,y,z "popisek"
+py p3ditor_ctl.py save [cesta] | eval "<js>" | raw <op> '<json>'
+```
+
+`state` vrátí LODy, selekce s těžišti, proxy s pozicemi, paměťové body,
+animační zdroje, kameru. `shot` uloží screenshot viewportu (WebGL + popisky).
+Operace `raw sel.create/rename/delete/add/remove/move`, `proxy.add/copy`,
+`mass.set`, `lod.duplicate/res/delete`, `undo/redo`, `materials`, `pick x y`.
+
+**Meze:** vanilla p3d z PBO jsou ODOL v54 — čte se jen hlavička (rozlišení, obálka),
+takže vanilla proxy je drátěná krabice a vanilla vozidlo se zatím neotevře;
+zápis je jen MLOD; textury se nezapisují (PNG→PAA umí `p3dlib.paa.png_to_paa`).
 
 ## Hlavní nástroj: `mlod_edit.py`
 
