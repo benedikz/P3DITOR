@@ -29,7 +29,7 @@ const VEH = window.VEH = {
  hover:null,               // {kind:'face'|'pt'|'proxy', ...}
  view:{wire:false, labels:true, proxies:true, proxyMesh:true, geoAlpha:0.38, space:'engine',
        grid:true, shade:'rvmat', memory:true, bbox:false, axes:true, cull:false, hullEdges:true,
-       hideUnselected:false, lights:false},
+       hideUnselected:false, lights:false, maxTex:0},
  marks:[], undo:[], redo:[], dirty:false,
  cache:{tex:new Map(), rvmat:new Map(), proxy:new Map()},
  anim:{values:{}, sources:[], bones:[], playing:{}},

@@ -29,9 +29,29 @@ def image_to_paa_exe():
     return None
 
 
+PREVIEW_EXT = (".png", ".jpg", ".jpeg")
+
+
 def _ensure_cache():
     os.makedirs(CACHE_DIR, exist_ok=True)
     return CACHE_DIR
+
+
+def sibling_preview(paa_path):
+    """A ready-made image shipped beside the .paa, for machines with no DayZ
+    Tools to convert with - a Mac, mainly. Looked for as <dir>/preview/<stem>
+    or <dir>/<stem> with a .png/.jpg extension. The disk cache cannot stand in
+    here: it is keyed by absolute path and mtime, so it never matches on
+    another machine.
+    """
+    d, name = os.path.split(paa_path)
+    stem = os.path.splitext(name)[0]
+    for base in (os.path.join(d, "preview"), d):
+        for ext in PREVIEW_EXT:
+            p = os.path.join(base, stem + ext)
+            if os.path.isfile(p) and os.path.getsize(p) > 0:
+                return p
+    return None
 
 
 def _key(path):
@@ -55,7 +75,11 @@ def paa_to_png(paa_path):
         return png
     exe = image_to_paa_exe()
     if exe is None:
-        raise RuntimeError("ImageToPAA.exe not found (DayZ Tools)")
+        sib = sibling_preview(paa_path)
+        if sib:
+            return sib
+        raise RuntimeError("ImageToPAA.exe not found (DayZ Tools), and no "
+                           "preview image beside %s" % os.path.basename(paa_path))
     src = os.path.join(cache, key + ".paa")
     shutil.copyfile(paa_path, src)
     try:

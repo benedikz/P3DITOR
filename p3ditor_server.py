@@ -498,7 +498,9 @@ class Handler(BaseHTTPRequestHandler):
                 png = paa.paa_to_png(path)
             except Exception as e:  # noqa: BLE001
                 return self._err("paa: %s" % e, 500)
-            return self._file(png, "image/png", cache=True)
+            # type from the extension: with no DayZ Tools to convert with, this
+            # can be a JPEG preview shipped beside the .paa, not a PNG
+            return self._file(png, None, cache=True)
         return self._file(path, None, cache=True)
 
     def _browse(self, d):

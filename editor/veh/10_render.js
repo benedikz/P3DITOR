@@ -76,6 +76,22 @@ R.init=function(){
  R.ready=true;};
 
 // ---------------------------------------------------------------- textures
+// Largest preview texture this context will hold. view.maxTex overrides it;
+// 0 means "decide here". Hardware GL takes the 4k sheets a vehicle ships
+// without complaint; the software rasterisers (SwiftShader in headless
+// Chrome/Firefox, llvmpipe) start dropping them, which is what once showed as
+// a grey cab with its colour, normal and specular 4k sheets all bound.
+VEH.texCap=function(){
+ if(VEH.view.maxTex)return VEH.view.maxTex;
+ if(VEH._texCap)return VEH._texCap;
+ let cap=Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)||2048);
+ try{const dbg=gl.getExtension('WEBGL_debug_renderer_info');
+  const r=dbg?String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)):'';
+  if(/swiftshader|llvmpipe|software|basic render|mesa offscreen/i.test(r))cap=2048;
+ }catch(e){}
+ VEH._texCap=cap;
+ return cap;};
+
 VEH.texGet=function(path){
  if(!path)return null;
  const key=path.toLowerCase();
@@ -87,10 +103,11 @@ VEH.texGet=function(path){
  const im=new Image();
  im.onload=()=>{const tx=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tx);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,0);
-  // preview textures are capped (default 2048): a vehicle brings a dozen 4k
-  // sheets and software/headless GL starts dropping them, which showed as a
-  // grey cab once its colour, normal and specular 4k sheets were all bound
-  let src=im;const cap=VEH.view.maxTex||2048;
+  // Preview textures are capped, but the cap is now what this GL can actually
+  // take (VEH.texCap), not a flat 2048. A flat 2048 halved every sheet the
+  // vehicle ships at 4096, so a body painted at 3.2 mm per texel was shown at
+  // 6.4 and read as blurred bodywork that is not blurred in game.
+  let src=im;const cap=VEH.texCap();
   if(im.width>cap||im.height>cap){const c=document.createElement('canvas');const s=cap/Math.max(im.width,im.height);
    c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));c.getContext('2d').drawImage(im,0,0,c.width,c.height);src=c;}
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);
@@ -552,6 +569,10 @@ VEH.pick=function(e){
   const j=A.j,pos=A.curPos;
   for(let f=0;f<A.nfaces;f++){
    const nv=j.faceNV[f];if(nv<3)continue;
+   // never pick what is not drawn: a proxy's placeholder triangle is a metre
+   // wide and sits in front of the panel it marks, so clicking the bodywork
+   // beside a headlight used to report the headlight proxy instead
+   if(A.hiddenFaces&&A.hiddenFaces.has(f))continue;
    const tris=nv>=4?[[0,1,2],[0,2,3]]:[[0,1,2]];
    for(const t of tris){
     const ia=j.faceV[f*4+t[0]],ib=j.faceV[f*4+t[1]],ic=j.faceV[f*4+t[2]];

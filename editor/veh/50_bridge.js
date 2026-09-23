@@ -150,7 +150,10 @@ B.ops['mass.set']=function(a){const L=a.lod!==undefined?VEH.findLod(a.lod):VEH.l
 B.ops['lod.delete']=function(a){const L=VEH.findLod(a.lod);if(!L)throw new Error('LOD');VEH.edit.deleteLod(L.idx);VEH.ui&&VEH.ui.rebuild&&VEH.ui.rebuild();render();return VEH.lods.map(lodInfo);};
 B.ops['lod.duplicate']=function(a){const L=VEH.findLod(a.lod);if(!L)throw new Error('LOD');VEH.edit.duplicateLod(L.idx,a.res);VEH.ui&&VEH.ui.rebuild&&VEH.ui.rebuild();render();return VEH.lods.map(lodInfo);};
 B.ops['lod.res']=function(a){const L=VEH.findLod(a.lod);if(!L)throw new Error('LOD');VEH.edit.setLodRes(L.idx,a.res);VEH.ui&&VEH.ui.rebuild&&VEH.ui.rebuild();render();return lodInfo(L);};
-B.ops.view=function(a){for(const k in a){if(k in VEH.view){const v=a[k];VEH.view[k]=(typeof VEH.view[k]==='boolean')?!!(v===true||v===1||v==='1'||v==='true'):(typeof VEH.view[k]==='number'?+v:v);}}
+B.ops.view=function(a){const tex0=VEH.view.maxTex;
+ for(const k in a){if(k in VEH.view){const v=a[k];VEH.view[k]=(typeof VEH.view[k]==='boolean')?!!(v===true||v===1||v==='1'||v==='true'):(typeof VEH.view[k]==='number'?+v:v);}}
+ // a new cap only applies to textures uploaded after it, so drop what is cached
+ if(VEH.view.maxTex!==tex0){VEH.cache.tex.clear();VEH._texCap=0;}
  for(const L of VEH.lods){L.dirtySel=true;}VEH.ui&&VEH.ui.syncView&&VEH.ui.syncView();render();return VEH.view;};
 B.ops.say=function(a){VEH.toast('Claude: '+(a.text||''),Math.max(3000,Math.min(12000,(a.text||'').length*60)));return true;};
 B.ops.mark=function(a){if(!a.pos)throw new Error('pos');VEH.marks.push({pos:VEH.view.space==='file'?VEH.fileToEng(a.pos):a.pos,text:a.text||''});render();return VEH.marks.length;};

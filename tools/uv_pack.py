@@ -637,6 +637,10 @@ def flatten_chart(pts, tri, nrm, area, faces_idx, planar=False, split=True,
     # vejce) ma pomer stran 1 a nelezi sam na sobe, takze ho nic nerozdeli - jen
     # dva kotouce se do ctverce nevejdou lip nez na ~54 % a hleda se, jestli
     # ctyri mensi kusy nedaji vic.
+    # Depth stays at 4. Raising it to 7 was tried on a cab and changed nothing
+    # that mattered: the worst self-overlapping island stayed at 82.74 % (its
+    # split simply returns one part, so the recursion bails either way) while
+    # the island count went 850 -> 2015 and the density 206 -> 161 texels/m.
     if (ov > 0.01 or aspect > max_aspect or depth < force) \
             and split and depth < 4 and len(faces_idx) > 4:
         parts = split_faces(pts, tri, faces_idx, nrm, axis)
