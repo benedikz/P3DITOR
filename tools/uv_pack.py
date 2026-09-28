@@ -1171,8 +1171,20 @@ def main():
     # rozdeleny se sklada lip - ale kazdy rez je dalsi sev v texture. Zkusi se
     # nekolik mezi a vezme se ta nejmensi, ktera je na 95 % nejlepsi hustoty:
     # par procent hustoty nestoji za hrst svu.
-    if "--max-aspect" in [a[2:].partition("=")[0] and "--" + a[2:].partition("=")[0]
-                          for a in sys.argv[1:] if a.startswith("--")]:
+    forced = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--force-split=")]
+    if forced:
+        # --force-split=N[,axis]: split every chart N levels regardless of the
+        # thresholds, instead of letting the chooser pick. The chooser goes for
+        # the FEWEST islands within --seam-tol of the best density, and on a cab
+        # that picks "no splitting" - which leaves one chart LSCM cannot flatten,
+        # so its faces come out at a tenth of the sheet's density and read as a
+        # permanently blurred panel. Forcing the split costs a couple of percent
+        # of density and cures it at the source, with the seams on chart borders
+        # where the packer would put them anyway.
+        n, _, ax = forced[0].partition(",")
+        tries = [(1e9, int(n), int(ax or 0))]
+    elif "--max-aspect" in [a[2:].partition("=")[0] and "--" + a[2:].partition("=")[0]
+                            for a in sys.argv[1:] if a.startswith("--")]:
         tries = [(opt["max-aspect"], 0, 0)]
     else:
         tries = [(1e9, 0, 0), (4.0, 0, 0), (2.5, 0, 0), (1.6, 0, 0),
