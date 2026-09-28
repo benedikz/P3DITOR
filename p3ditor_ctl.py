@@ -23,12 +23,18 @@
     py p3ditor_ctl.py mark  x,y,z "label"          3D marker the user sees (mark clear)
     py p3ditor_ctl.py save  [path]                 write the model (backup kept)
     py p3ditor_ctl.py eval  "<js>"                 run JS in the page (returns JSON)
+    py p3ditor_ctl.py fly   from=x,y,z at=x,y,z [ms=900]   visible camera move
+    py p3ditor_ctl.py activity "text"              what Claude is doing (line under the indicator)
+    py p3ditor_ctl.py review spec.json [out.json]  faces to approve: {title,text,faces,lod,views:[{from,at,label}]}
+    py p3ditor_ctl.py nudge spec.json              user moves parts in mm steps: {title,text,parts:[{sel,label,pivot}],view}
+    py p3ditor_ctl.py nudge-poll [out.json]        the user's offsets once they pressed Hotovo
     py p3ditor_ctl.py raw   <op> '<json args>'
 Environment: P3DITOR_PORT (default 8765).
 """
 import json
 import os
 import sys
+import time
 import urllib.request
 
 try:
@@ -145,6 +151,51 @@ def main(argv):
         res = call("save", {"path": rest[0] if rest else None}, timeout=120)
     elif cmd == "eval":
         res = call("eval", {"js": " ".join(rest)}, timeout=60)
+    elif cmd == "fly":
+        res = call("camera.fly", kv(rest), timeout=30)
+    elif cmd == "activity":
+        res = call("activity", {"text": " ".join(rest)})
+    elif cmd == "review":
+        # review <spec.json> [out.json]: faces light up, the user approves,
+        # rejects or edits them in the editor; blocks until the answer comes
+        with open(rest[0], "r", encoding="utf-8") as f:
+            spec = json.load(f)
+        res = call("review.start", spec, timeout=60)
+        if res.get("ok"):
+            rid = res["result"]["id"]
+            print("čekám na odpověď v P3DITORu (review %d, %d ploch)..." % (rid, res["result"]["faces"]), file=sys.stderr)
+            while True:
+                r = call("review.poll", {}, timeout=10)
+                if not r.get("ok"):
+                    time.sleep(2)
+                    continue
+                v = r["result"]
+                if v.get("verdict") and v.get("id") == rid:
+                    res = r
+                    break
+                if not v.get("pending"):
+                    res = {"ok": False, "error": "revize zrušena"}
+                    break
+                time.sleep(1)
+            if len(rest) > 1 and res.get("ok"):
+                with open(rest[1], "w", encoding="utf-8") as f:
+                    json.dump(res["result"], f)
+                short = dict(res["result"])
+                short["faces"] = len(short["faces"])
+                res = {"ok": True, "result": short, "saved": rest[1]}
+    elif cmd == "nudge":
+        # nudge <spec.json>: panel for the user to move parts in mm steps
+        # ({title,text,parts:[{sel,label,pivot?}],view?}); returns at once,
+        # read the answer later with nudge-poll [out.json]
+        with open(rest[0], "r", encoding="utf-8") as f:
+            spec = json.load(f)
+        res = call("nudge.start", spec, timeout=60)
+    elif cmd == "nudge-poll":
+        res = call("nudge.poll", {}, timeout=10)
+        if len(rest) > 0 and res.get("ok") and res["result"].get("verdict"):
+            with open(rest[0], "w", encoding="utf-8") as f:
+                json.dump(res["result"], f)
+            res["saved"] = rest[0]
     elif cmd == "raw":
         # JSON inline, or @file.json (Git Bash mangles backslashes in inline
         # arguments, so game paths like \dz\... are safer in a file)

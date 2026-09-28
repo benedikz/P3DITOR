@@ -620,7 +620,7 @@ VEH.pointSelections=function(L,i){const out=[];for(const n of L.selNames){if(L.j
 VEH.click=function(e,d){
  const h=VEH.pick(e);
  const A=VEH.lods[VEH.activeLod];
- if(!h){if(!d.shift&&!d.ctrl){VEH.sel.clear();VEH.picked.faces.clear();VEH.picked.pts.clear();}
+ if(!h){if(!d.shift&&!d.ctrl&&!VEH.reviewActive){VEH.sel.clear();VEH.picked.faces.clear();VEH.picked.pts.clear();}
   VEH.afterSelChange();return;}
  if(h.kind==='face'){
   if(d.ctrl){// hand-pick faces for a new selection

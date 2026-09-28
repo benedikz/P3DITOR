@@ -276,11 +276,13 @@ VEH.project=function(pDisp,mvp){const m=mvp||VEH.mvp(),w=innerWidth,h=innerHeigh
 
 // ---------------------------------------------------------------- input
 VEH.drag=null;VEH.gizmo=null;
-VEH.inPanel=function(e){const t=e.target;return !!(t&&t.closest&&(t.closest('#ui')||t.closest('#dlg')||t.closest('#vbrowse')||t.closest('#island')||t.closest('.tab')||t.closest('#vtoasts')));};
+VEH.inPanel=function(e){const t=e.target;return !!(t&&t.closest&&t.closest('#ui,#dlg,#vbrowse,#island,.tab,#vtoasts,#vnudge,#vreview,#vclaude,.vpanel'));};
 function vehStop(e){e.stopPropagation();e.stopImmediatePropagation&&e.stopImmediatePropagation();}
 
 addEventListener('mousedown',e=>{
  if(!VEH.active||VEH.inPanel(e))return;
+ // back in the viewport: a panel field must not keep the keyboard (WSAD, gizmo keys)
+ const ae=document.activeElement;if(ae&&ae!==document.body&&ae.blur)ae.blur();
  vehStop(e);
  if(e.button===0){
   if(VEH.gizmoHit&&VEH.gizmoHit(e))return;
@@ -333,6 +335,7 @@ addEventListener('keydown',e=>{
  if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA')return;      // panel inputs keep their keys
  if(document.getElementById('dlg').classList.contains('on'))return; // dialogs: Enter/Esc handled there
  const k=e.key.toLowerCase();
+ if(VEH.nudge&&VEH.nudge.active&&!e.ctrlKey&&/^[wsrfadqe1-6]$/.test(k))return;   // the gizmo panel owns its keys (F is not "fit", 1-6 not LODs)
  if(['w','a','s','d','q','e'].includes(k)&&!e.ctrlKey)return;     // fly keys pass through to the sculpt flyer
  vehStop(e);
  if(e.ctrlKey&&k==='z'){e.preventDefault();VEH.edit&&(e.shiftKey?VEH.edit.redo():VEH.edit.undo());return;}
