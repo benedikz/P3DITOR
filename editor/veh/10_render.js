@@ -4,7 +4,7 @@
 // Own WebGL programs (the sculpt shader has no textures per stage). Every LOD
 // keeps an interleaved buffer [pos3 nrm3 uv2 col3 tan3] built from its JSON;
 // faces are grouped by (texture, rvmat) so a group is one draw call with the
-// diffuse/_ca texture, the rvmat's _nohq and _smdi stages and its colours.
+// diffuse/_ca texture, the rvmat's _nohq, _smdi and _mc (macro) stages and its colours.
 // Geometry-type LODs are coloured per Component and drawn translucent with
 // their edges; memory points as GL points with labels on the 2D overlay;
 // proxies as frames (X red, Y green, Z blue) plus the referenced model's
@@ -30,13 +30,13 @@ R.init=function(){
   void main(){vec4 wp=model*vec4(p,1.0);gl_Position=mvp*wp;vP=wp.xyz;vN=nmat*n;vT=nmat*tg;vUV=t;vC=c;}`,`
   precision mediump float;
   varying vec3 vN;varying vec3 vT;varying vec2 vUV;varying vec3 vC;varying vec3 vP;
-  uniform sampler2D uCo;uniform sampler2D uNo;uniform sampler2D uSm;
-  uniform int hasCo;uniform int hasNo;uniform int hasSm;uniform int mode;
+  uniform sampler2D uCo;uniform sampler2D uNo;uniform sampler2D uSm;uniform sampler2D uMc;
+  uniform int hasCo;uniform int hasNo;uniform int hasSm;uniform int hasMc;uniform int mode;
   uniform vec4 uAmb;uniform vec4 uDif;uniform vec4 uForced;uniform vec4 uEmis;uniform vec4 uSpec;
   uniform float uSpecPow;uniform float uAlpha;uniform vec4 uColor;uniform vec3 uEye;uniform int flip;
   void main(){
    vec3 N=normalize(vN);
-   if(flip==1 && !gl_FrontFacing)N=-N;
+   if(flip==1 && gl_FrontFacing)N=-N;   /* DayZ MLOD: the visible side winds clockwise in our display space (GL back face); its stored normal is right there, so flip on the GL front face (seen from inside) - Bohemia sample_building had a dark roof the other way */
    vec3 L=normalize(vec3(0.45,0.8,0.35));
    vec3 V=normalize(uEye-vP);
    if(mode==1){gl_FragColor=uColor;return;}                       /* flat, unlit */
@@ -50,6 +50,7 @@ R.init=function(){
     vec3 T=normalize(vT-N*dot(vT,N));vec3 B=cross(N,T);
     N=normalize(T*nt.x+B*nt.y+N*max(0.2,nt.z));}
    vec3 albedo=tex.rgb;
+   if(hasMc==1){vec4 mc=texture2D(uMc,vUV);albedo=mix(albedo,mc.rgb,mc.a);}   /* rvmat macro stage (_mc): rust, wear over the colour */
    float ndl=max(0.0,dot(N,L));
    vec3 sky=mix(vec3(0.30,0.29,0.28),vec3(0.62,0.66,0.74),N.y*0.5+0.5);
    vec3 col=albedo*(uAmb.rgb*sky+uDif.rgb*ndl*1.05+uForced.rgb);
@@ -133,7 +134,7 @@ VEH.rvmatGet=function(path){
  VEH.cache.rvmat.set(key,e);
  VEH.api.rvmat(path).then(j=>{e.data=j;e.loading=false;
   // prefetch the shading stages
-  for(const st of j.stages||[]){if(['nohq','smdi','ca','co'].includes(st.kind)&&st.texture&&!/env_/i.test(st.texture))VEH.texGet(st.texture);}
+  for(const st of j.stages||[]){if(['nohq','smdi','ca','co','mc'].includes(st.kind)&&st.texture&&!/env_/i.test(st.texture))VEH.texGet(st.texture);}
   render();}).catch(err=>{e.err=err.message;e.loading=false;VEH.log('rvmat: '+path+' - '+err.message);});
  return e;};
 
@@ -348,13 +349,15 @@ function bindMaterial(pr,g,L,alphaMul){
  if(view.shade==='flat')texPath='';
  const te=texPath?VEH.texGet(texPath):null;
  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,te&&te.ok?te.tex:R.white);gl.uniform1i(pr.u.uCo,0);gl.uniform1i(pr.u.hasCo,te&&te.ok?1:0);
- let hasNo=0,hasSm=0;
+ let hasNo=0,hasSm=0,hasMc=0;
  if(rv&&rv.data){
   const no=stageTex(rv,'nohq');const noE=no?VEH.texGet(no):null;
   if(noE&&noE.ok&&!no.startsWith('#(')){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,noE.tex);hasNo=1;}
   const sm=stageTex(rv,'smdi');const smE=sm?VEH.texGet(sm):null;
-  if(smE&&smE.ok){gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,smE.tex);hasSm=1;}}
- gl.uniform1i(pr.u.uNo,1);gl.uniform1i(pr.u.hasNo,hasNo);gl.uniform1i(pr.u.uSm,2);gl.uniform1i(pr.u.hasSm,hasSm);
+  if(smE&&smE.ok){gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,smE.tex);hasSm=1;}
+  const mcP=stageTex(rv,'mc');const mcE=mcP&&!mcP.startsWith('#(')?VEH.texGet(mcP):null;
+  if(mcE&&mcE.ok){gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,mcE.tex);hasMc=1;}}
+ gl.uniform1i(pr.u.uNo,1);gl.uniform1i(pr.u.hasNo,hasNo);gl.uniform1i(pr.u.uSm,2);gl.uniform1i(pr.u.hasSm,hasSm);gl.uniform1i(pr.u.uMc,3);gl.uniform1i(pr.u.hasMc,hasMc);
  const d=rv&&rv.data?rv.data:null;
  const v4=(a,def)=>{if(Array.isArray(a)&&a.length>=3)return [a[0],a[1],a[2],a.length>3?a[3]:1];return def;};
  gl.uniform4fv(pr.u.uAmb,v4(d&&d.ambient,[1,1,1,1]));
@@ -407,12 +410,19 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
   gl.uniformMatrix3fv(pr.u.nmat,false,new Float32Array(nmat));
   gl.uniform1i(pr.u.flip,1);
   if(L.cat==='visual'||L.cat==='shadow'){
+   // "Cull jako hra": the game draws one side of a face only. Both sides are
+   // drawn here by default, which is why a mask whose border strip was wound
+   // inside-out looked whole in the editor and had holes in game. Display
+   // space mirrors X, so the game's clockwise front comes out counter-clockwise
+   // = GL's default front: cull BACK.
+   if(view.cull){gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);}
    for(const g of L.gl.groups){
     if(view.hideUnselected&&L===A&&VEH.sel.size){/* draw only selected faces later */continue;}
     gl.uniform1i(pr.u.mode,0);
     const tr=bindMaterial(pr,g,L,alphaMul);
     if(tr){transparent.push({L:L,g:g,model:model,nmat:nmat,alpha:alphaMul});continue;}
-    gl.drawArrays(gl.TRIANGLES,g.start,g.count);}}
+    gl.drawArrays(gl.TRIANGLES,g.start,g.count);}
+   if(view.cull)gl.disable(gl.CULL_FACE);}
   else{
    // geometry / memory-with-faces: component colours, translucent
    gl.uniform1i(pr.u.mode,2);gl.uniform1f(pr.u.uAlpha,Math.min(1,view.geoAlpha*alphaMul));
@@ -434,7 +444,7 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
    const model=VEH.m4.fromFrame(o,[-x[0],-x[1],-x[2]],y,z);
    p._frame=fr;p._model=model;proxyMats.push({p:p,model:model,fr:fr});
    if(view.proxyMesh){const e=VEH.proxyModel(p.path);
-    if(e.lods){const PL=proxyLodFor(e,A);if(PL)drawLodMesh(PL,model,nmatOf(model),0.9,true);}}}}
+    if(e.lods){const PL=proxyLodFor(e,A);if(PL)drawLodMesh(PL,model,nmatOf(model),view.proxyAlpha===undefined?1:view.proxyAlpha,true);}}}}
  // deferred transparent groups
  if(transparent.length){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
   for(const t of transparent){gl.bindBuffer(gl.ARRAY_BUFFER,t.L.gl.tri);setAttribs(pr,t.L.gl.stride);

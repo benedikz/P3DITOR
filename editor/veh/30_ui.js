@@ -96,7 +96,7 @@ U.header=function(){
 U.viewBox=function(){
  const el=document.getElementById('vview');if(!el)return;el.innerHTML='';
  el.appendChild(h('div',{},chk('Drátovka','wire'),chk('Hrany geometrie','hullEdges'),chk('Popisky','labels'),chk('Proxy','proxies'),chk('Meshe proxy','proxyMesh'),
-  chk('Mřížka','grid'),chk('Osy','axes'),chk('Obálka LODu','bbox'),chk('Jen výběr','hideUnselected'),chk('hiddenSelections z configu','hiddenCfg'),chk('Světla (_e rvmat)','lights')));
+  chk('Mřížka','grid'),chk('Osy','axes'),chk('Obálka LODu','bbox'),chk('Jen výběr','hideUnselected'),chk('hiddenSelections z configu','hiddenCfg'),chk('Světla (_e rvmat)','lights'),chk('Cull jako hra','cull')));
  const al=h('input',{type:'range',min:'0.05',max:'1',step:'0.05'});al.value=VEH.view.geoAlpha;
  al.oninput=()=>{VEH.view.geoAlpha=+al.value;render();};
  el.appendChild(lbl('Průhlednost geometrie'));el.appendChild(al);
