@@ -20,6 +20,8 @@ Claude bridge
   POST /api/cmd             {op, args, timeout} -> waits for the browser's result
   GET  /api/poll?wait=25    browser long-poll for commands
   POST /api/result          {id, ok, result|error} from the browser
+  POST /api/progress        {label, step, steps, done} - build progress for the
+                            indicator in the editor (see progress.py)
   GET  /api/status          {client, model, pending}
 """
 import base64
@@ -54,6 +56,11 @@ STATE = {
     "start_path": None,
 }
 BRIDGE = {"cond": threading.Condition(), "queue": deque(), "pending": {}, "next_id": 1, "log": deque(maxlen=200)}
+
+# Build progress, posted by whatever is rebuilding the model (see progress.py).
+# The editor draws it under the Claude indicator so the user can see how far a
+# rebuild has got without reading a terminal.
+PROGRESS = {"label": "", "step": 0, "steps": 0, "done": True, "t": 0.0, "seq": 0}
 
 
 # ---------------------------------------------------------------- paths
@@ -179,16 +186,34 @@ def detect_vehicle(lods, modelcfg, vehicle_cfg):
     return {"isVehicle": score >= 2, "score": score, "reasons": reasons}
 
 
+def _cfg_stamp(path):
+    """Size+mtime of the model.cfg and config.cpp that apply to this model."""
+    out = []
+    for name in ("model.cfg", "config.cpp"):
+        f = cfg.find_up(os.path.dirname(os.path.abspath(path)), name)
+        try:
+            st = os.stat(f) if f else None
+            out.append((f, st.st_size, st.st_mtime) if st else (name, 0, 0))
+        except OSError:
+            out.append((name, 0, 0))
+    return tuple(out)
+
+
 def load_model(path, force=False):
     path = os.path.abspath(path)
     st = os.stat(path)
     with LOCK:
         ent = STATE["models"].get(path)
-        if ent and not force and ent["mtime"] == st.st_mtime and ent["size"] == st.st_size:
+        # model.cfg and config.cpp are cached inside ent["json"] but live in
+        # their own files, so a p3d that did not change would keep serving the
+        # old animations - the reason a rebuild needed the whole server killed
+        # before a new bone showed up. Their stamps are part of the check now.
+        if ent and not force and ent["mtime"] == st.st_mtime and ent["size"] == st.st_size                 and ent.get("cfg_stamp") == _cfg_stamp(path):
             return ent
     with open(path, "rb") as f:
         data = f.read()
-    ent = {"path": path, "mtime": st.st_mtime, "size": st.st_size, "json": None}
+    ent = {"path": path, "mtime": st.st_mtime, "size": st.st_size, "json": None,
+           "cfg_stamp": _cfg_stamp(path)}
     if data[:4] == b"MLOD":
         lods = mlod.parse(data)
         ent["format"] = "MLOD"
@@ -209,8 +234,12 @@ def load_model(path, force=False):
 
 def model_json(path, with_cfg=True, force=False):
     ent = load_model(path, force)
-    if ent.get("json") is not None and not force:
-        return ent["json"]
+    if not force:
+        key = "json" if with_cfg else "json_nocfg"
+        if ent.get(key) is not None:
+            return ent[key]
+        if with_cfg is False and ent.get("json") is not None:
+            return ent["json"]          # a full parse answers a cfg=0 ask too
     name = os.path.basename(path)
     stem = os.path.splitext(name)[0]
     out = OrderedDict(path=path, name=name, format=ent["format"])
@@ -246,7 +275,20 @@ def model_json(path, with_cfg=True, force=False):
     out["detection"] = detect_vehicle(lods, modelcfg, vehicle["cfg"] if vehicle else None)
     out["errors"] = errors
     out["prefixMap"] = dict(STATE["prefix_map"])
-    ent["json"] = out
+    # Only a full parse goes in the shared cache. A cfg=0 request - proxies ask
+    # for those, and so does anything poking at the geometry - used to land here
+    # too, and every later load got it back: the editor then reported no
+    # model.cfg and the animation panel came up empty.
+    # A parse whose model.cfg / config.cpp read FAILED is not cached either: a
+    # rebuild writes the p3d seconds before the configs, and the editor's live
+    # reload can land in between - the half-written config raised, the result
+    # went into the cache, and every load until a restart came back without
+    # animations. Left uncached, the next request simply parses again.
+    cfg_failed = any(str(e).startswith(("model.cfg", "config.cpp")) for e in errors)
+    if with_cfg and not cfg_failed:
+        ent["json"] = out
+    elif not with_cfg:
+        ent["json_nocfg"] = out
     return out
 
 
@@ -346,16 +388,92 @@ def bridge_submit(op, args, timeout=20.0):
     return res
 
 
+def _tree_stamp(path, exts):
+    """Newest mtime and total size under a directory, for files with `exts`."""
+    newest, total, n = 0.0, 0, 0
+    try:
+        for root, _dirs, files in os.walk(path):
+            for f in files:
+                if exts and not f.lower().endswith(exts):
+                    continue
+                try:
+                    st = os.stat(os.path.join(root, f))
+                except OSError:
+                    continue
+                newest = max(newest, st.st_mtime)
+                total += st.st_size
+                n += 1
+    except OSError:
+        pass
+    return [round(newest, 3), total, n]
+
+
+def watch_stamp():
+    """What the editor watches so it can reload a model as it is rebuilt.
+
+    Separate stamps for the model itself, its proxies, its textures and its
+    config: a texture-only change needs no reparse, just a cache drop.
+    """
+    with LOCK:
+        path = STATE["current"] or STATE["start_path"]
+    if not path or not os.path.isabs(path):
+        return None
+    d = os.path.dirname(path)
+    try:
+        st = os.stat(path)
+        model = [round(st.st_mtime, 3), st.st_size, 1]
+    except OSError:
+        model = [0.0, 0, 0]
+    return {"model": model,
+            "proxy": _tree_stamp(os.path.join(d, "proxy"), (".p3d",)),
+            "tex": _tree_stamp(os.path.join(d, "data"), (".paa", ".png", ".rvmat")),
+            "cfg": _cfg_stamp_list(path)}
+
+
+def _cfg_stamp_list(path):
+    out = [0.0, 0, 0]
+    for name in ("model.cfg", "config.cpp"):
+        f = cfg.find_up(os.path.dirname(os.path.abspath(path)), name)
+        try:
+            st = os.stat(f) if f else None
+        except OSError:
+            st = None
+        if st:
+            out[0] = max(out[0], round(st.st_mtime, 3))
+            out[1] += st.st_size
+            out[2] += 1
+    return out
+
+
 def bridge_poll(wait):
+    """Long-poll for commands, returning early when there is other news.
+
+    A rebuild writing the model, or a build step posting progress, ends the wait
+    so the editor picks it up within a second instead of sitting out the full
+    25 s. The file stamps are read outside BRIDGE's condition, never while
+    holding it, so the two locks are only ever taken one at a time.
+    """
     deadline = time.time() + wait
-    with BRIDGE["cond"]:
-        STATE["client_seen"] = time.time()
-        while not BRIDGE["queue"] and time.time() < deadline:
-            BRIDGE["cond"].wait(min(1.0, max(0.01, deadline - time.time())))
-        cmds = list(BRIDGE["queue"])
-        BRIDGE["queue"].clear()
-        STATE["client_seen"] = time.time()
-    return cmds
+    base_watch = watch_stamp()
+    with LOCK:
+        base_seq = PROGRESS["seq"]
+    while True:
+        with BRIDGE["cond"]:
+            STATE["client_seen"] = time.time()
+            if not BRIDGE["queue"] and time.time() < deadline:
+                BRIDGE["cond"].wait(min(0.8, max(0.01, deadline - time.time())))
+            if BRIDGE["queue"]:
+                cmds = list(BRIDGE["queue"])
+                BRIDGE["queue"].clear()
+                STATE["client_seen"] = time.time()
+                return cmds
+            out_of_time = time.time() >= deadline
+        if out_of_time:
+            return []
+        with LOCK:
+            seq = PROGRESS["seq"]
+        if seq != base_seq or watch_stamp() != base_watch:
+            return []
 
 
 def bridge_result(j):
@@ -473,7 +591,10 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/poll":
                 wait = min(30.0, max(0.0, float(q.get("wait", "25"))))
                 cmds = bridge_poll(wait)
-                return self._json({"ok": True, "cmds": cmds})
+                with LOCK:
+                    prog = dict(PROGRESS)
+                return self._json({"ok": True, "cmds": cmds, "progress": prog,
+                                   "watch": watch_stamp()})
             if p == "/api/log":
                 return self._json({"ok": True, "log": list(BRIDGE["log"]),
                                    "jsErrors": [r for r in BRIDGE["log"] if r.get("js")]})
@@ -572,6 +693,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(res)
             if p == "/api/result":
                 return self._json({"ok": bridge_result(j)})
+            if p == "/api/progress":
+                with LOCK:
+                    PROGRESS.update({"label": str(j.get("label") or ""),
+                                     "step": int(j.get("step") or 0),
+                                     "steps": int(j.get("steps") or 0),
+                                     "done": bool(j.get("done")),
+                                     "t": time.time(),
+                                     "seq": PROGRESS["seq"] + 1})
+                    return self._json({"ok": True, "seq": PROGRESS["seq"]})
             if p == "/api/jserror":
                 rec = {"t": time.time(), "js": True, "msg": j.get("msg"), "file": j.get("file"), "line": j.get("line"), "col": j.get("col")}
                 BRIDGE["log"].append(rec)

@@ -10,19 +10,96 @@
 const B=VEH.bridge={running:false,busy:false,ops:{},connected:false,count:0};
 
 B.indicator=function(){let el=document.getElementById('vclaude');
- if(!el){el=document.createElement('div');el.id='vclaude';el.innerHTML='<span class="dot"></span><span class="txt">Claude: čekám na server</span>';document.body.appendChild(el);}
+ if(!el){el=document.createElement('div');el.id='vclaude';
+  el.innerHTML='<div class="row"><span class="dot"></span><span class="txt">Claude: čekám na server</span></div>'
+   +'<div class="prog"><div class="bar"><i></i></div><div class="lbl"></div></div>';
+  document.body.appendChild(el);}
  return el;};
 B.setDot=function(conn,busy){B.connected=conn;const el=B.indicator();const d=el.querySelector('.dot'),t=el.querySelector('.txt');
  d.className='dot'+(busy?' busy':(conn?' on':''));
  if(!conn)t.textContent='Claude: server neběží';else t.textContent=busy?('Claude pracuje… '+(B.lastOp||'')):('Claude: připojeno'+(B.count?' · '+B.count+' příkazů':''));};
+
+// ---------------------------------------------------------------- progress
+// Whatever rebuilds the model posts to /api/progress; the server hands it back
+// on the next poll. A build with no step count still shows a moving bar, so
+// "running" and "stuck" look different.
+B.setProgress=function(p){
+ const el=B.indicator(),box=el.querySelector('.prog');
+ if(!p||p.done||!p.label){
+  box.className='prog';if(B.progTimer){clearInterval(B.progTimer);B.progTimer=0;}B.prog=null;return;}
+ B.prog=p;box.className='prog on busy';
+ const draw=()=>{const q=B.prog;if(!q)return;
+  const steps=+q.steps||0,step=+q.step||0;
+  // no step count: a slow sweep, so "running" still reads differently from "stuck"
+  const frac=steps>0?Math.max(0,Math.min(1,step/steps)):((Date.now()/2000)%1)*0.85+0.08;
+  box.querySelector('.bar i').style.width=(frac*100).toFixed(1)+'%';
+  box.querySelector('.lbl').textContent=q.label+(steps>0?('  '+step+'/'+steps):'');};
+ draw();
+ if(!p.steps&&!B.progTimer)B.progTimer=setInterval(draw,120);
+ if(p.steps&&B.progTimer){clearInterval(B.progTimer);B.progTimer=0;}};
 
 B.start=function(){if(B.running||!VEH.served)return;B.running=true;B.indicator();B.loop();};
 B.loop=async function(){
  while(B.running){
   try{const r=await fetch('/api/poll?wait=25');if(!r.ok)throw new Error('HTTP '+r.status);
    const j=await r.json();if(!B.connected)B.setDot(true,false);
+   B.setProgress(j.progress);
+   B.watch(j.watch);
    for(const c of j.cmds||[])await B.exec(c);}
   catch(e){B.setDot(false,false);await new Promise(res=>setTimeout(res,2500));}}};
+
+// ---------------------------------------------------------------- live reload
+// The server stamps the model, its proxies, its textures and its config on
+// every poll. A change to any of them reloads the model in place, so a rebuild
+// running in a terminal shows up here without the user touching anything.
+// Textures alone only drop the cache - reparsing the mesh for a repaint would
+// throw the camera and the open doors away for nothing.
+B.watch=function(w){
+ if(!w||!VEH.path)return;
+ const key=(a)=>a?a.join(','):'';
+ const now={model:key(w.model),proxy:key(w.proxy),tex:key(w.tex),cfg:key(w.cfg)};
+ if(!B.seen){B.seen=now;return;}
+ const was=B.seen;B.seen=now;
+ const geom=now.model!==was.model||now.proxy!==was.proxy||now.cfg!==was.cfg;
+ const tex=now.tex!==was.tex;
+ if(!geom&&!tex)return;
+ if(tex){VEH.cache.tex.clear();VEH.cache.proxy.clear();VEH._texCap=0;B.texDirty=true;}
+ if(geom)B.geomDirty=true;
+ // A build writes the body, six proxies, the configs and seventeen textures one
+ // after another. Each of those would otherwise be its own reload, so the work
+ // is deferred and the timer restarted on every further change: it fires once,
+ // when the writing has stopped for a moment.
+ if(B.settle)clearTimeout(B.settle);
+ B.settle=setTimeout(async function(){
+  B.settle=0;
+  if(B.busy||VEH.dirty)return;               // never interrupt an edit
+  if(B.geomDirty){B.geomDirty=false;B.texDirty=false;await B.reload();}
+  else if(B.texDirty){B.texDirty=false;VEH.log('Textury se změnily - překresluji');render();}
+ },900);};
+
+B.reload=async function(){
+ const camWas=VEH.cameraGet();
+ const animWas=Object.assign({},VEH.anim&&VEH.anim.values);
+ const lodWas=VEH.lods.map(L=>({kind:L.kind,res:L.res,visible:!!L.visible}));
+ const activeWas=VEH.activeLod,spaceWas=VEH.view.space;
+ let j;
+ try{j=await VEH.api.model(VEH.path,true);}
+ catch(e){VEH.log('Přenačtení selhalo: '+e.message);return false;}
+ const fit=VEH.cameraFit;VEH.cameraFit=function(){};      // keep the view
+ try{VEH.loadJson(j);}finally{VEH.cameraFit=fit;}
+ // A rebuild writes the p3d before its configs; if this load caught a config
+ // half-written (the server reports it in errors), fetch once more shortly.
+ const cfgErr=(j.errors||[]).some(e=>/^(model\.cfg|config\.cpp)/.test(String(e)));
+ if(cfgErr&&!B.cfgRetry){B.cfgRetry=true;VEH.log('model.cfg se zrovna zapisoval - zkusím znovu');setTimeout(()=>{B.cfgRetry=false;B.reload();},1500);}
+ VEH.view.space=spaceWas;
+ VEH.lods.forEach((L,i)=>{const w=lodWas.find(x=>x.kind===L.kind&&x.res===L.res);
+  if(w)L.visible=w.visible;});
+ if(activeWas<VEH.lods.length)VEH.activeLod=activeWas;
+ if(VEH.anim&&VEH.anim.set){for(const k in animWas){try{VEH.anim.set(k,animWas[k],true);}catch(_e){}}}
+ VEH.cameraSet(camWas);
+ if(VEH.ui&&VEH.ui.rebuild)VEH.ui.rebuild();
+ VEH.toast('Model přenačten · '+VEH.name);
+ render();return true;};
 B.exec=async function(c){
  let res;B.lastOp=c.op;B.count++;
  try{const fn=B.ops[c.op];if(!fn)throw new Error('neznámý příkaz '+c.op);

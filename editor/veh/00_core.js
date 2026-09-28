@@ -422,10 +422,19 @@ VEH.overlayClear=function(){const c=document.getElementById('vlab');if(c)c.getCo
  #vbrowse .recent button{height:auto;padding:4px 8px;font:500 11px 'Roboto Mono',monospace;border-radius:6px}
  #island button.vonly{display:none}
  body.veh #island button.vonly{display:inline-flex}
- #vclaude{position:fixed;left:14px;bottom:14px;z-index:5;display:none;align-items:center;gap:8px;padding:6px 10px;
+ /* sits clear of the hint line the renderer draws along the bottom of the
+    canvas - at bottom:14px the two overlapped and neither could be read */
+ #vclaude{position:fixed;left:14px;bottom:40px;z-index:5;display:none;flex-direction:column;gap:5px;padding:6px 10px;
   background:rgba(20,20,20,.85);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.1);border-radius:12px;font:600 11px 'Inter',sans-serif;color:var(--text)}
  body.veh #vclaude{display:flex}
- #vclaude .dot{width:8px;height:8px;border-radius:50%;background:#555}
+ #vclaude .row{display:flex;align-items:center;gap:8px}
+ #vclaude .dot{width:8px;height:8px;border-radius:50%;background:#555;flex:none}
  #vclaude .dot.on{background:#7be27b;box-shadow:0 0 8px #7be27b}
  #vclaude .dot.busy{background:#f0c060;box-shadow:0 0 8px #f0c060}
+ #vclaude .prog{display:none;flex-direction:column;gap:3px;min-width:210px}
+ #vclaude .prog.on{display:flex}
+ #vclaude .prog .bar{height:4px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+ #vclaude .prog .bar i{display:block;height:100%;width:0;border-radius:2px;background:#7be27b;transition:width .25s ease}
+ #vclaude .prog.busy .bar i{background:#f0c060}
+ #vclaude .prog .lbl{font:500 10px 'Roboto Mono',monospace;color:rgba(255,255,255,.62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 `;const s=document.createElement('style');s.textContent=css;document.head.appendChild(s);})();

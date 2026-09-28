@@ -220,6 +220,8 @@ A.wheels=function(on){let n=0;for(const s of A.sources){if(s.kind!=='wheel')cont
  if(on)A.play(s.key,(s.max-s.min)*0.6);else delete A.playing[s.key];n++;}return n;};
 
 // info for UI / bridge
-A.describe=function(){return {ready:A.ready,bones:A.order?A.order.map(k=>({name:A.boneMap[k].name,parent:A.boneMap[k].parent,anims:A.boneMap[k].anims.map(a=>a.name),hidden:!!A.boneMap[k].hidden})):[],
- sources:A.sources.map(s=>({name:s.name,key:s.key,min:s.min,max:s.max,value:A.values[s.key],kind:s.kind,loop:s.loop,anims:s.anims,playing:A.playing[s.key]||0}))};};
+// a model with no model.cfg has an order but no bone records: skip those keys
+// instead of throwing (the bridge 'open' op died on the first skeleton-less p3d)
+A.describe=function(){return {ready:A.ready,bones:(A.order||[]).filter(k=>A.boneMap&&A.boneMap[k]).map(k=>({name:A.boneMap[k].name,parent:A.boneMap[k].parent,anims:(A.boneMap[k].anims||[]).map(a=>a.name),hidden:!!A.boneMap[k].hidden})),
+ sources:(A.sources||[]).map(s=>({name:s.name,key:s.key,min:s.min,max:s.max,value:A.values[s.key],kind:s.kind,loop:s.loop,anims:s.anims,playing:A.playing[s.key]||0}))};};
 })();
