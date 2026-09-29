@@ -545,6 +545,8 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
  if(shot){c=VEH._shotOverlay||(VEH._shotOverlay=document.createElement('canvas'));c.width=w;c.height=h;}
  else c=VEH.overlay();
  const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
+ // focus marks go on first so labels and markers stay readable over them
+ if(VEH.heat&&VEH.heat.paint2d)VEH.heat.paint2d(ctx,c);
  if(labels.length){
   ctx.font='500 11px "Roboto Mono",monospace';ctx.textBaseline='middle';
   labels.sort((a,b)=>b.p[2]-a.p[2]);
@@ -562,9 +564,9 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
   const x=VEH.hover.sx+14,y=VEH.hover.sy+14;const wdt=Math.max(...t.map(s=>ctx.measureText(s).width))+14;
   ctx.fillStyle='rgba(15,15,18,0.88)';ctx.fillRect(x,y,wdt,t.length*15+8);ctx.strokeStyle='rgba(255,255,255,0.15)';ctx.strokeRect(x+0.5,y+0.5,wdt,t.length*15+8);
   ctx.fillStyle='#e8e8ee';t.forEach((s,i)=>ctx.fillText(s,x+7,y+12+i*15));}
- // space badge
- ctx.font='600 10px "Inter",sans-serif';ctx.fillStyle='rgba(255,255,255,0.45)';
- ctx.fillText((view.space==='file'?'SOUŘADNICE: SOUBOR (x,y,z jak v .p3d)':'SOUŘADNICE: ENGINE  +X vpravo · +Y nahoru · +Z vpřed')+'   ·   RMB otáčet · Shift+RMB/MMB posun · kolečko zoom · F rámovat · 1-9 LOD · 0 paměť',14,c.height-22);
+ // The coordinate space and the key list used to be painted along the bottom
+ // of the canvas as one long dot-separated string. Both now live in the dock:
+ // the space as a badge in its header, the keys as a table in Nápověda.
 };
 
 // ---------------------------------------------------------------- picking

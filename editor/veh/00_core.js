@@ -115,14 +115,26 @@ VEH.logLines=[];
 VEH.log=function(text){VEH.logLines.push(new Date().toLocaleTimeString()+'  '+text);
  if(VEH.logLines.length>200)VEH.logLines.shift();
  const el=document.getElementById('vlog');if(el){el.textContent=VEH.logLines.slice(-40).join('\n');el.scrollTop=el.scrollHeight;}};
+// The status line used to be one string held together by dots and pipes. It
+// is now a row of chips in the island's own style, parked top right at the
+// island's height, so the model name, the active LOD and the counts each read
+// as their own thing instead of running into one another.
 VEH.status=function(){
  const st=document.getElementById('stat');if(!st)return;
- if(!VEH.model){st.textContent='P3DITOR · vozidlový režim · žádný model';return;}
+ st.innerHTML='';
+ const chip=(text,cls)=>{const s=document.createElement('span');s.className='sc'+(cls?' '+cls:'');s.textContent=text;st.appendChild(s);return s;};
+ if(!VEH.model){chip('vozidlový režim','nm');chip('bez modelu','mut');return;}
  const L=VEH.lods[VEH.activeLod];
- st.textContent=VEH.name+(VEH.dirty?' *':'')+' | LOD '+(L?L.label:'-')+(L?' · '+L.npts+' b / '+L.ntri+' tri':'')+
-  (VEH.sel.size?' | výběr: '+[...VEH.sel].slice(0,3).join(', ')+(VEH.sel.size>3?' +'+(VEH.sel.size-3):''):'')+
-  (VEH.picked.faces.size||VEH.picked.pts.size?' | ručně '+VEH.picked.faces.size+'f/'+VEH.picked.pts.size+'b':'')+
-  ' | '+(VEH.view.space==='file'?'souřadnice: soubor':'souřadnice: engine');};
+ const nm=chip(VEH.name,'nm');nm.title=VEH.path||'';
+ if(VEH.dirty)chip('neuloženo','warn');
+ if(L){chip(L.label,'hi');if(L.npts){chip(L.npts+' b');chip(L.ntri+' tri');}}
+ if(VEH.sel.size)chip([...VEH.sel].slice(0,2).join(', ')+(VEH.sel.size>2?' +'+(VEH.sel.size-2):''),'hi');
+ if(VEH.picked.faces.size||VEH.picked.pts.size)chip('ručně '+VEH.picked.faces.size+'f '+VEH.picked.pts.size+'b','hi');
+ chip(VEH.view.space==='file'?'soubor':'engine','mut');
+ const m=VEH.model;
+ if(m.format&&m.format!=='MLOD')chip(m.format,'warn');
+ if(!m.modelcfg)chip('bez model.cfg','mut');
+ if(m.errors&&m.errors.length)chip('chyby','warn').title=m.errors.join('\n');};
 
 // ---------------------------------------------------------------- LOD runtime
 VEH.lodLabel=function(j){
@@ -195,6 +207,7 @@ VEH.loadJson=function(j){
  VEH.lods.forEach((L,i)=>{L.visible=(i===firstVis)||L.cat==='memory'&&L.kind==='Memory';});
  VEH.activeLod=firstVis;
  if(VEH.anim&&VEH.anim.build)VEH.anim.build();
+ if(VEH.heat&&VEH.heat.load)VEH.heat.load();
  if(!VEH.active)VEH.activate();
  VEH.cameraFit();
  if(VEH.ui&&VEH.ui.rebuild)VEH.ui.rebuild();

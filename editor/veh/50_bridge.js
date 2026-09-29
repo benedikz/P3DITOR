@@ -234,6 +234,22 @@ B.ops.view=function(a){const tex0=VEH.view.maxTex;
  for(const L of VEH.lods){L.dirtySel=true;}VEH.ui&&VEH.ui.syncView&&VEH.ui.syncView();render();return VEH.view;};
 B.ops.say=function(a){VEH.toast('Claude: '+(a.text||''),Math.max(3000,Math.min(12000,(a.text||'').length*60)));return true;};
 B.ops.mark=function(a){if(!a.pos)throw new Error('pos');VEH.marks.push({pos:VEH.view.space==='file'?VEH.fileToEng(a.pos):a.pos,text:a.text||''});render();return VEH.marks.length;};
+// ---- focus heatmap: what the user painted for Claude to look at
+B.ops['heat.get']=function(a){if(!VEH.heat)throw new Error('heatmapa není k dispozici');return VEH.heat.report(a||{});};
+B.ops['heat.clear']=function(){if(!VEH.heat)throw new Error('heatmapa není k dispozici');
+ VEH.heat.clearAll();return true;};
+B.ops['heat.paint']=function(a){if(!VEH.heat)throw new Error('heatmapa není k dispozici');
+ if(!a.at)throw new Error('at=x,y,z');
+ const p=VEH.userToFile(a.at);
+ if(a.erase){const n=VEH.heat.eraseAt(p,a.radius||VEH.heat.radius);VEH.heat.save();
+  VEH.ui&&VEH.ui.heat&&VEH.ui.heat();render();return {removed:n};}
+ VEH.heat.add(p,a.normal?VEH.userToFile(a.normal):[0,1,0],
+  a.radius||VEH.heat.radius,a.strength!==undefined?a.strength:1);
+ VEH.heat.save();VEH.ui&&VEH.ui.heat&&VEH.ui.heat();render();
+ return {marks:VEH.heat.marks.length};};
+B.ops['heat.note']=function(a){if(!VEH.heat)throw new Error('heatmapa není k dispozici');
+ if(a.text!==undefined){VEH.heat.note=String(a.text);VEH.heat.save();VEH.ui&&VEH.ui.heat&&VEH.ui.heat();}
+ return VEH.heat.note;};
 B.ops['mark.clear']=function(){VEH.marks=[];render();return true;};
 B.ops.save=async function(a){const r=await VEH.edit.save(a.path||null,a.backup===false);if(!r.ok)throw new Error(r.error||'save');return r;};
 B.ops.undo=function(){return VEH.edit.undo();};

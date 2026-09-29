@@ -21,6 +21,8 @@
     py p3ditor_ctl.py view  key=value ...          wire=1 labels=0 proxies=1 geoAlpha=0.35 space=engine|file
     py p3ditor_ctl.py say   "text"                 toast for the user
     py p3ditor_ctl.py mark  x,y,z "label"          3D marker the user sees (mark clear)
+    py p3ditor_ctl.py heat  [min]                   focus heatmap the user painted
+    py p3ditor_ctl.py heat  clear | note "text"
     py p3ditor_ctl.py save  [path]                 write the model (backup kept)
     py p3ditor_ctl.py eval  "<js>"                 run JS in the page (returns JSON)
     py p3ditor_ctl.py fly   from=x,y,z at=x,y,z [ms=900]   visible camera move
@@ -86,6 +88,28 @@ def kv(args):
     return out
 
 
+
+def _heat_text(rep):
+    """The focus marks as something readable in a terminal."""
+    out = []
+    if rep.get("note"):
+        out.append("vzkaz: %s" % rep["note"])
+    if not rep.get("blobs"):
+        out.append("nic není označené")
+        return "\n".join(out)
+    out.append("%d značek ve %d místech, souřadnice %s"
+               % (rep["marks"], len(rep["blobs"]), rep.get("space", "engine")))
+    for i, b in enumerate(rep["blobs"], 1):
+        at = ",".join("%.3f" % v for v in b["at"])
+        out.append("")
+        out.append("%d. %s   r=%.0f cm   %d dotyků   síla %.2f"
+                   % (i, at, b["radius"] * 100, b["dabs"], b["peak"]))
+        for s in b["selections"]:
+            out.append("     %-30s %5.1f %% selekce (%d b)"
+                       % (s["name"], s["ofSel"] * 100, s["points"]))
+    return "\n".join(out)
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__)
@@ -95,6 +119,19 @@ def main(argv):
         res = get("/api/status")
     elif cmd == "open":
         res = call("open", {"path": os.path.abspath(rest[0]) if os.path.exists(rest[0]) else rest[0]}, timeout=120)
+    elif cmd == "heat":
+        if rest and rest[0] == "clear":
+            res = call("heat.clear", {})
+        elif rest and rest[0] == "note":
+            res = call("heat.note", {"text": rest[1] if len(rest) > 1 else ""})
+        else:
+            args = {"min": float(rest[0])} if rest else {}
+            r = call("heat.get", args)
+            if not r.get("ok"):
+                print(json.dumps(r, ensure_ascii=False, indent=1))
+                return 1
+            print(_heat_text(r["result"]))
+            return 0
     elif cmd == "state":
         res = call("state", {})
     elif cmd == "shot":
