@@ -23,6 +23,16 @@ Claude bridge
   POST /api/progress        {label, step, steps, done} - build progress for the
                             indicator in the editor (see progress.py)
   GET  /api/status          {client, model, pending}
+
+Livery editor (editor/veh/80_livery.js)
+  /api/fonts                installed families with their faces (p3dlib.fonts)
+  /api/font?file=&index=    one face as a standalone sfnt for FontFace
+  /api/livery/list?dir=     *.livery.json in a folder (and its livery/ subfolder)
+  /api/livery/load?path=    a livery project
+  /api/livery/img?path=     a project's layer PNG
+  POST /api/livery/save     {path, project, images:{name: dataURL}} -> PNGs + JSON
+  POST /api/livery/bake     {path} -> runs the project's "bake" steps in the
+                            background, progress on the editor's indicator
 """
 import base64
 import json
@@ -40,7 +50,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from p3dlib import mlod, cfg, paa, odol  # noqa: E402
+from p3dlib import mlod, cfg, paa, odol, fonts  # noqa: E402
+import subprocess  # noqa: E402
 
 P_DRIVE = "P:\\"
 VEH_DIR = os.path.join(HERE, "editor", "veh")
@@ -487,6 +498,100 @@ def bridge_result(j):
     return True
 
 
+# ---------------------------------------------------------------- livery projects
+
+def livery_list(d):
+    out = []
+    for folder in (d, os.path.join(d, "livery")):
+        if not folder or not os.path.isdir(folder):
+            continue
+        for n in sorted(os.listdir(folder), key=str.lower):
+            if n.lower().endswith(".livery.json"):
+                f = os.path.join(folder, n)
+                out.append({"name": n[:-len(".livery.json")], "path": f, "mtime": os.path.getmtime(f)})
+    return {"ok": True, "projects": out}
+
+
+def _safe_rel(name):
+    name = name.replace("\\", "/").lstrip("/")
+    if not name or ".." in name.split("/") or ":" in name:
+        raise ValueError("bad image name: %s" % name)
+    return name
+
+
+def livery_save(j):
+    path = j.get("path")
+    if not path or not os.path.isabs(path) or not path.lower().endswith(".livery.json"):
+        raise ValueError("path must be an absolute *.livery.json")
+    base = os.path.dirname(path)
+    os.makedirs(base, exist_ok=True)
+    written = []
+    for name, data in (j.get("images") or {}).items():
+        m = re.match(r"^data:image/png;base64,(.*)$", data or "", re.S)
+        if not m:
+            raise ValueError("png dataURL expected for %s" % name)
+        out = os.path.join(base, _safe_rel(name))
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        tmp = out + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(base64.b64decode(m.group(1)))
+        os.replace(tmp, out)
+        written.append(out)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(j.get("project") or {}, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+    return {"ok": True, "path": path, "images": written}
+
+
+BAKE = {"running": False, "log": None}
+
+
+def livery_bake(j):
+    """run the project's "bake" steps one after another in the background:
+    [{"label": "...", "cmd": [...], "cwd": "..."}]; progress goes to the
+    editor's indicator, output to bake.log beside the project"""
+    path = j.get("path")
+    with open(path, encoding="utf-8") as f:
+        proj = json.load(f)
+    steps = proj.get("bake") or []
+    if not steps:
+        raise ValueError("the project has no bake steps")
+    with LOCK:
+        if BAKE["running"]:
+            raise ValueError("a bake is already running")
+        BAKE["running"] = True
+    log = os.path.join(os.path.dirname(path), "bake.log")
+    BAKE["log"] = log
+
+    def post(label, step, done=False):
+        with LOCK:
+            PROGRESS.update({"label": label, "step": step, "steps": len(steps), "done": done,
+                             "t": time.time(), "seq": PROGRESS["seq"] + 1})
+
+    def run():
+        ok = True
+        try:
+            with open(log, "w", encoding="utf-8") as lf:
+                for i, st in enumerate(steps):
+                    post(st.get("label") or " ".join(st["cmd"]), i)
+                    lf.write("== %s\n" % " ".join(st["cmd"]))
+                    lf.flush()
+                    r = subprocess.run(st["cmd"], cwd=st.get("cwd") or os.path.dirname(path),
+                                       stdout=lf, stderr=subprocess.STDOUT)
+                    if r.returncode != 0:
+                        ok = False
+                        lf.write("!! exit %d\n" % r.returncode)
+                        break
+        finally:
+            post("zapečeno" if ok else "zapékání selhalo, viz bake.log", len(steps), True)
+            with LOCK:
+                BAKE["running"] = False
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True, "started": True, "steps": len(steps), "log": log}
+
+
 # ---------------------------------------------------------------- handler
 
 class Handler(BaseHTTPRequestHandler):
@@ -595,6 +700,24 @@ class Handler(BaseHTTPRequestHandler):
                     prog = dict(PROGRESS)
                 return self._json({"ok": True, "cmds": cmds, "progress": prog,
                                    "watch": watch_stamp()})
+            if p == "/api/fonts":
+                return self._json({"ok": True, "fonts": fonts.list_fonts()})
+            if p == "/api/font":
+                data = fonts.font_bytes(q.get("file", ""), int(q.get("index", "0") or 0))
+                return self._send(200, data, "font/ttf")
+            if p == "/api/livery/list":
+                return self._json(livery_list(q.get("dir", "")))
+            if p == "/api/livery/load":
+                path = q.get("path", "")
+                if not os.path.isfile(path):
+                    return self._err("no project at %s" % path, 404)
+                with open(path, encoding="utf-8") as f:
+                    return self._json({"ok": True, "path": path, "project": json.load(f)})
+            if p == "/api/livery/img":
+                path = q.get("path", "")
+                if not path.lower().endswith(".png"):
+                    return self._err("png only", 400)
+                return self._file(path, "image/png")
             if p == "/api/log":
                 return self._json({"ok": True, "log": list(BRIDGE["log"]),
                                    "jsErrors": [r for r in BRIDGE["log"] if r.get("js")]})
@@ -693,6 +816,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(res)
             if p == "/api/result":
                 return self._json({"ok": bridge_result(j)})
+            if p == "/api/livery/save":
+                return self._json(livery_save(j))
+            if p == "/api/livery/bake":
+                return self._json(livery_bake(j))
             if p == "/api/progress":
                 with LOCK:
                     PROGRESS.update({"label": str(j.get("label") or ""),

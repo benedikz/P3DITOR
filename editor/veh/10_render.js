@@ -34,6 +34,9 @@ R.init=function(){
   uniform int hasCo;uniform int hasNo;uniform int hasSm;uniform int hasMc;uniform int mode;
   uniform vec4 uAmb;uniform vec4 uDif;uniform vec4 uForced;uniform vec4 uEmis;uniform vec4 uSpec;
   uniform float uSpecPow;uniform float uAlpha;uniform vec4 uColor;uniform vec3 uEye;uniform int flip;
+  uniform float uSun;                                                            /* daylight 0..1 (82_lights.js: den / soumrak / noc) */
+  uniform sampler2D uLiv;uniform sampler2D uLivMask;uniform int hasLiv;          /* livery composite (80_livery.js), premultiplied; mask .a = paint */
+  uniform vec4 uBrush;uniform float uBrushW;uniform int hasBrush;uniform vec3 uBrushCol;   /* the brush ring, on the surface */
   void main(){
    vec3 N=normalize(vN);
    if(flip==1 && gl_FrontFacing)N=-N;   /* DayZ MLOD: the visible side winds clockwise in our display space (GL back face); its stored normal is right there, so flip on the GL front face (seen from inside) - Bohemia sample_building had a dark roof the other way */
@@ -50,19 +53,37 @@ R.init=function(){
     vec3 T=normalize(vT-N*dot(vT,N));vec3 B=cross(N,T);
     N=normalize(T*nt.x+B*nt.y+N*max(0.2,nt.z));}
    vec3 albedo=tex.rgb;
+   if(hasLiv==1){vec4 lv=texture2D(uLiv,vUV)*texture2D(uLivMask,vUV).a;albedo=albedo*(1.0-lv.a)+lv.rgb;}
    if(hasMc==1){vec4 mc=texture2D(uMc,vUV);albedo=mix(albedo,mc.rgb,mc.a);}   /* rvmat macro stage (_mc): rust, wear over the colour */
    float ndl=max(0.0,dot(N,L));
    vec3 sky=mix(vec3(0.30,0.29,0.28),vec3(0.62,0.66,0.74),N.y*0.5+0.5);
-   vec3 col=albedo*(uAmb.rgb*sky+uDif.rgb*ndl*1.05+uForced.rgb);
+   /* less daylight: the sun goes first, the sky dims to a blue night ambient - the lamps'
+      emission below stays, so lit lights read the way they do after dark in game */
+   float sun=clamp(uSun,0.0,1.0);
+   sky*=mix(vec3(0.07,0.08,0.12),vec3(1.0),pow(sun,0.75));
+   vec3 col=albedo*(uAmb.rgb*sky+uDif.rgb*ndl*1.05*sun+uForced.rgb*sun);
    float sp=1.0;float gl2=1.0;
    if(hasSm==1){vec4 sm=texture2D(uSm,vUV);sp=sm.g;gl2=max(0.15,sm.b);}
    vec3 H=normalize(L+V);
    float shin=clamp(uSpecPow*gl2,2.0,400.0);
-   col+=uSpec.rgb*sp*pow(max(0.0,dot(N,H)),shin)*ndl*1.2;
+   col+=uSpec.rgb*sp*pow(max(0.0,dot(N,H)),shin)*ndl*1.2*sun;
    float fres=pow(1.0-max(0.0,dot(N,V)),4.0);
    col+=uSpec.rgb*sp*fres*0.25*sky;
-   col+=uEmis.rgb*albedo*min(uEmis.a,4.0)*0.6;
+   /* emission: DayZ light rvmats carry their strength in emmisive.a (100 for a lamp, 1000
+      for a brake light), on an HDR scale - a log of it keeps both bright without one
+      washing out; a lit lens also covers more of what is behind it */
+   /* 0.35*a^0.4: a tail light (20) 1.2x its lens, a lamp (100) 2.2x, a brake light (1000)
+      5.5x - so the brake still outshines the tail lens it sits behind. A soft knee then
+      keeps a bright lamp from flattening into one solid colour (no bloom here). */
+   float ek=uEmis.a>0.0?clamp(0.35*pow(uEmis.a,0.4),0.0,6.0):0.0;
+   vec3 emis=uEmis.rgb*albedo*ek;
+   col+=emis;
+   {float m=max(col.r,max(col.g,col.b));col/=1.0+max(m-0.85,0.0)*0.55;}   /* on the brightest channel: keeps the hue (amber stays amber, not yellow) */
+   float elum=dot(emis,vec3(0.3,0.59,0.11));
+   if(hasBrush==1){float d=distance(vP,uBrush.xyz);float ring=1.0-smoothstep(uBrushW*0.5,uBrushW,abs(d-uBrush.w));
+    float dotc=1.0-smoothstep(uBrushW*0.7,uBrushW*1.4,d);col=mix(col,uBrushCol,max(ring,dotc)*0.92);}
    float a=tex.a*uDif.a*uAlpha;
+   a=clamp(a+elum*0.35*uAlpha,0.0,1.0);
    if(mode==3)a=uAlpha;
    gl_FragColor=vec4(col,a);}`);
  R.progLine=compile(`attribute vec3 p;attribute vec4 c;uniform mat4 mvp;uniform float psz;varying vec4 vc;
@@ -305,7 +326,7 @@ function point(a,col){LB.pts.push(a[0],a[1],a[2],col[0],col[1],col[2],col[3]===u
 function flushLines(mvp,depth){
  const pr=R.progLine;gl.useProgram(pr.p);gl.uniformMatrix4fv(pr.u.mvp,false,new Float32Array(mvp));
  gl.bindBuffer(gl.ARRAY_BUFFER,R.bufLine);
- gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+ gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
  if(depth===false)gl.disable(gl.DEPTH_TEST);else gl.enable(gl.DEPTH_TEST);
  if(LB.lines.length){gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(LB.lines),gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(pr.a.p);gl.vertexAttribPointer(pr.a.p,3,gl.FLOAT,false,28,0);
@@ -315,7 +336,7 @@ function flushLines(mvp,depth){
 function flushPoints(mvp,size,depth){
  const pr=R.progLine;gl.useProgram(pr.p);gl.uniformMatrix4fv(pr.u.mvp,false,new Float32Array(mvp));
  gl.bindBuffer(gl.ARRAY_BUFFER,R.bufLine);
- gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+ gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
  if(depth===false)gl.disable(gl.DEPTH_TEST);
  if(LB.pts.length){gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(LB.pts),gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(pr.a.p);gl.vertexAttribPointer(pr.a.p,3,gl.FLOAT,false,28,0);
@@ -347,6 +368,11 @@ function bindMaterial(pr,g,L,alphaMul){
  // faces without a texture take the rvmat's _co/_ca stage
  if(!texPath&&rv&&rv.data){texPath=stageTex(rv,'co')||stageTex(rv,'ca')||'';}
  if(view.shade==='flat')texPath='';
+ // a livery open for this sheet: its base underneath, the layers' composite on top
+ const lv=(texPath&&VEH.liv&&VEH.liv.bindFor)?VEH.liv.bindFor(texPath):null;
+ if(lv&&lv.base)texPath=lv.base;
+ gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,lv?lv.tex:R.white);gl.uniform1i(pr.u.uLiv,4);gl.uniform1i(pr.u.hasLiv,lv?1:0);
+ gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,lv&&lv.mask?lv.mask:R.white);gl.uniform1i(pr.u.uLivMask,5);
  const te=texPath?VEH.texGet(texPath):null;
  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,te&&te.ok?te.tex:R.white);gl.uniform1i(pr.u.uCo,0);gl.uniform1i(pr.u.hasCo,te&&te.ok?1:0);
  let hasNo=0,hasSm=0,hasMc=0;
@@ -376,7 +402,9 @@ VEH.render=function(shotW,shotH){
  const w=shot?shotW:innerWidth,h=shot?shotH:innerHeight;
  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}
  gl.viewport(0,0,w,h);
- gl.clearColor(0.105,0.11,0.125,1);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
+ {const s=VEH.view.sun===undefined?1:Math.max(0,Math.min(1,VEH.view.sun)),k=0.32+0.68*s;   // night: a darker backdrop
+  gl.clearColor(0.105*k,0.11*k,0.125*Math.max(k,0.45),1);}
+ gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.disable(gl.CULL_FACE);
  const vm=viewMat(),proj=persp(0.9,w/h,Math.max(0.01,cam.dist*0.002),Math.max(200,cam.dist*40)),mvp=mul(proj,vm.m);
@@ -400,6 +428,11 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
  const pr=R.progMesh;gl.useProgram(pr.p);
  gl.uniformMatrix4fv(pr.u.mvp,false,new Float32Array(mvp));
  gl.uniform3fv(pr.u.uEye,vm.eye);
+ gl.uniform1f(pr.u.uSun,VEH.view.sun===undefined?1:VEH.view.sun);
+ const bu=(!shot&&VEH.liv&&VEH.liv.brushUniform)?VEH.liv.brushUniform():null;
+ gl.uniform1i(pr.u.hasBrush,bu?1:0);
+ if(bu){gl.uniform4f(pr.u.uBrush,bu.p[0],bu.p[1],bu.p[2],bu.r);gl.uniform1f(pr.u.uBrushW,bu.w);
+  gl.uniform3f(pr.u.uBrushCol,bu.erase?1:0.45,bu.erase?0.55:0.92,bu.erase?0.62:1);}
  const ident=VEH.m4.ident();
  const transparent=[];   // deferred draws: {L, g, model, alpha}
  const drawLodMesh=(L,model,nmat,alphaMul,isProxy)=>{
@@ -426,7 +459,7 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
   else{
    // geometry / memory-with-faces: component colours, translucent
    gl.uniform1i(pr.u.mode,2);gl.uniform1f(pr.u.uAlpha,Math.min(1,view.geoAlpha*alphaMul));
-   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
    gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);gl.drawArrays(gl.TRIANGLES,0,L.gl.ntri);
    gl.cullFace(gl.BACK);gl.drawArrays(gl.TRIANGLES,0,L.gl.ntri);gl.disable(gl.CULL_FACE);
    gl.depthMask(true);gl.disable(gl.BLEND);}};
@@ -446,7 +479,7 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
    if(view.proxyMesh){const e=VEH.proxyModel(p.path);
     if(e.lods){const PL=proxyLodFor(e,A);if(PL)drawLodMesh(PL,model,nmatOf(model),view.proxyAlpha===undefined?1:view.proxyAlpha,true);}}}}
  // deferred transparent groups
- if(transparent.length){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ if(transparent.length){gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
   for(const t of transparent){gl.bindBuffer(gl.ARRAY_BUFFER,t.L.gl.tri);setAttribs(pr,t.L.gl.stride);
    gl.uniformMatrix4fv(pr.u.model,false,new Float32Array(t.model));gl.uniformMatrix3fv(pr.u.nmat,false,new Float32Array(t.nmat));
    gl.uniform1i(pr.u.mode,0);bindMaterial(pr,t.g,t.L,t.alpha);gl.drawArrays(gl.TRIANGLES,t.g.start,t.g.count);}
@@ -459,7 +492,7 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
    gl.vertexAttrib3f(pr.a.n,0,1,0);gl.vertexAttrib2f(pr.a.t,0,0);gl.vertexAttrib3f(pr.a.c,1,0.5,0.1);gl.vertexAttrib3f(pr.a.tg,1,0,0);
    gl.uniformMatrix4fv(pr.u.model,false,new Float32Array(ident));gl.uniformMatrix3fv(pr.u.nmat,false,new Float32Array(nmatOf(ident)));
    gl.uniform1i(pr.u.mode,1);gl.uniform4f(pr.u.uColor,1,0.5,0.12,view.hideUnselected?0.9:0.45);
-   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
    gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-2,-2);gl.depthMask(false);
    gl.drawArrays(gl.TRIANGLES,0,A.gl.nsel);
    gl.depthMask(true);gl.disable(gl.POLYGON_OFFSET_FILL);gl.disable(gl.BLEND);}
@@ -470,7 +503,7 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
    gl.bindBuffer(gl.ARRAY_BUFFER,R.bufTmp);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.DYNAMIC_DRAW);
    gl.enableVertexAttribArray(pr.a.p);gl.vertexAttribPointer(pr.a.p,3,gl.FLOAT,false,12,0);
    gl.uniform1i(pr.u.mode,1);gl.uniform4f(pr.u.uColor,0.2,0.9,1,0.35);
-   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-3,-3);
+   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-3,-3);
    gl.drawArrays(gl.TRIANGLES,0,arr.length/3);gl.disable(gl.POLYGON_OFFSET_FILL);gl.disable(gl.BLEND);}}
  disableAttribs(pr);
  // ---- edges / wire
@@ -486,7 +519,7 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
   const col=L.cat==='visual'?[0.1,0.9,1,0.5]:[0.9,0.9,0.95,L===A?0.55:0.25];
   gl.vertexAttrib4f(lp.a.c,col[0],col[1],col[2],col[3]);
   gl.uniform1i(lp.u.round,0);gl.uniform1f(lp.u.psz,1);
-  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   gl.drawArrays(gl.LINES,0,L.gl.nedge);gl.disable(gl.BLEND);}
  // ---- memory points, loose points, axes pairs
  const F=VEH.fileToDisp;
@@ -547,6 +580,7 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
  const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
  // focus marks go on first so labels and markers stay readable over them
  if(VEH.heat&&VEH.heat.paint2d)VEH.heat.paint2d(ctx,c);
+ if(!shot&&VEH.liv&&VEH.liv.paint2d)VEH.liv.paint2d(ctx,c);
  if(labels.length){
   ctx.font='500 11px "Roboto Mono",monospace';ctx.textBaseline='middle';
   labels.sort((a,b)=>b.p[2]-a.p[2]);
@@ -612,6 +646,8 @@ VEH.pick=function(e){
 
 let hoverTimer=0;
 VEH.hoverUpdate=function(e){
+ // a livery tool owns the cursor: no face tooltips over the brush
+ if(VEH.liv&&VEH.liv.proj&&VEH.liv.tool&&VEH.liv.tool!=='off'){if(VEH.hover){VEH.hover=null;render();}return;}
  const now=performance.now();if(now-hoverTimer<30)return;hoverTimer=now;
  const h=VEH.pick(e);
  const A=VEH.lods[VEH.activeLod];

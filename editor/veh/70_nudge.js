@@ -93,7 +93,7 @@ B.ops['nudge.poll']=function(){return NG.result?NG.result:{pending:NG.active,id:
 B.ops['nudge.cancel']=function(){NG.active=false;panel().classList.remove('on');return true;};
 
 addEventListener('mousedown',e=>{const b=e.target&&e.target.closest&&e.target.closest('#vnudge button,#vreview button');if(b)e.preventDefault();},true);
-addEventListener('keydown',e=>{if(!NG.active)return;const t=e.target;if(t&&(t.tagName==='TEXTAREA'||t.tagName==='INPUT'))return;
+addEventListener('keydown',e=>{if(!NG.active)return;const t=e.target;if(window.dzTyping?dzTyping(e):(t&&(t.tagName==='TEXTAREA'||t.tagName==='INPUT')))return;
  const k=e.key.toLowerCase(),p=NG.parts[NG.cur];
  const map={w:'fwd',s:'back',r:'up',f:'down',a:'left',d:'right'};
  if(map[k]){go(map[k]);}

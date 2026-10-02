@@ -345,8 +345,12 @@ addEventListener('wheel',e=>{
 addEventListener('keydown',e=>{
  if(!VEH.active)return;
  const tag=e.target&&e.target.tagName;
- if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA')return;      // panel inputs keep their keys
+ // typing in a field keeps every key; a focused slider or checkbox keeps only its arrows
+ // and space - WSAD/QE and the shortcuts still reach the viewport (dzTyping, mlod_edit.py)
+ if(window.dzTyping?dzTyping(e):(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA'))return;
+ if(tag==='INPUT'&&/^(Arrow|Page|Home|End| )/.test(e.key))return;
  if(document.getElementById('dlg').classList.contains('on'))return; // dialogs: Enter/Esc handled there
+ if(VEH.liv&&VEH.liv.key&&VEH.liv.key(e)){vehStop(e);return;}  // the Polep tab's tools and its own undo / save
  const k=e.key.toLowerCase();
  if(VEH.nudge&&VEH.nudge.active&&!e.ctrlKey&&/^[wsrfadqe1-6]$/.test(k))return;   // the gizmo panel owns its keys (F is not "fit", 1-6 not LODs)
  if(['w','a','s','d','q','e'].includes(k)&&!e.ctrlKey)return;     // fly keys pass through to the sculpt flyer

@@ -2694,8 +2694,19 @@ document.getElementById('texMir').onclick=()=>{texMirror=!texMirror;
  if(selF.size&&texRect)applyTexRect();};
 
 // ---- klavesy ----
+// Psani do pole: textova pole, textarea, select, contenteditable. Fokus na posuvniku,
+// zaskrtavatku nebo tlacitku psani neni - WSAD/QE tam porad leti kamerou. Drive se
+// testoval jen INPUT a SELECT: v textarea (poznamka u navrhu, text polepu) se tak
+// nedalo napsat W, A, S, D, Q, E, U ani G a Delete mazal vyber misto znaku.
+function dzTyping(e){const t=e&&e.target;if(!t||!t.tagName)return false;
+ if(t.isContentEditable)return true;
+ const tg=t.tagName;if(tg==='TEXTAREA'||tg==='SELECT')return true;if(tg!=='INPUT')return false;
+ return /^(text|search|number|email|password|url|tel)$/i.test(t.type||'text');}
+window.dzTyping=dzTyping;
 addEventListener('keydown',e=>{
- if(e.target&&(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'))return;
+ if(dzTyping(e))return;
+ // a focused slider / checkbox keeps its arrows and space, the rest is ours
+ if(e.target&&e.target.tagName==='INPUT'&&/^(Arrow|Page|Home|End| )/.test(e.key))return;
  if(e.ctrlKey&&e.key==='z'){undo();e.preventDefault();return;}
  if(e.key==='Delete'){deleteSel();e.preventDefault();return;}
  if(e.key==='u'||e.key==='U'){dimOn=!dimOn;updateDims();e.preventDefault();return;}

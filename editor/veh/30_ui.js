@@ -63,6 +63,16 @@ const ICONS={
  sculpt:'M14.5 3.5 20.5 9.5 9 21H3v-6zM12.5 5.5 18.5 11.5',
  file:'M13.5 2.5H6.5v19h11V6.5zM13.5 2.5v4h4',
  heat:'|c12,12,3.4|c12,12,7.6M12 1.2v2.2M12 20.6v2.2M1.2 12h2.2M20.6 12h2.2',
+ liv:'M14.2 4.8l5 5M3.5 20.5l1.6-5.2L16.6 3.8a2.4 2.4 0 0 1 3.4 3.4L8.5 18.7z',
+ text:'M5 6V4h14v2M12 4v16M9 20h6',
+ image:'M3.5 4.5h17v15h-17zM3.5 16l5-5 4 4 2.5-2.5 5.5 5.5|c15.5,9,1.6',
+ brush:'M14.2 4.8l5 5M3.5 20.5l1.6-5.2L16.6 3.8a2.4 2.4 0 0 1 3.4 3.4L8.5 18.7z',
+ erase:'M8.5 20.5h12M4.7 15.3l9.6-9.6a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8.4z',
+ move:'M12 2.5v19M2.5 12h19M12 2.5 9.5 5M12 2.5 14.5 5M12 21.5 9.5 19M12 21.5 14.5 19M2.5 12 5 9.5M2.5 12 5 14.5M21.5 12 19 9.5M21.5 12 19 14.5',
+ up:'M6 14.5l6-6 6 6',
+ down:'M6 9.5l6 6 6-6',
+ copy:'M8.5 8.5h11v11h-11zM5 15.5H4.5v-11h11V5',
+ light:'M9 18.5h6M10 21.5h4M12 2.5a6.5 6.5 0 0 0-3.8 11.8c.5.4.8 1 .8 1.7v.5h6V16c0-.7.3-1.3.8-1.7A6.5 6.5 0 0 0 12 2.5z',
 };
 function ico(name,cls){
  const d=ICONS[name]||'';
@@ -179,6 +189,8 @@ const TABS=[
  ['mat','Materiály','vmat'],
  ['anim','Animace','vanim'],
  ['heat','Zaměření','vheat'],
+ ['light','Světla','vlight'],
+ ['liv','Polep','vliv'],
  ['claude','Claude','vclaudeSec'],
  ['help','Nápověda','vhelp'],
 ];
@@ -287,7 +299,7 @@ U.viewBox=function(){
   chk('Drátovka','wire'),chk('Hrany geometrie','hullEdges'),chk('Popisky','labels'),
   chk('Proxy','proxies'),chk('Meshe proxy','proxyMesh'),chk('Mřížka','grid'),
   chk('Osy','axes'),chk('Obálka LODu','bbox'),chk('Jen výběr','hideUnselected'),
-  chk('hiddenSelections z configu','hiddenCfg'),chk('Světla (_e rvmat)','lights'),chk('Cull jako hra','cull'));
+  chk('hiddenSelections z configu','hiddenCfg'),chk('Cull jako hra','cull'));   // lights: the Světla tab (82_lights.js)
 
  const shade=seg([['rvmat','rvmat','normály, spekulár, emise'],['plain','textura','jen albedo'],['flat','bez textur','']],
   VEH.view.shade,v=>{VEH.view.shade=v;render();});
@@ -818,7 +830,10 @@ U.helpPane=function(){
    h('p',{class:'note'},'Číselná pole se dají přetáhnout myší doleva a doprava místo psaní. Shift zrychlí krok desetkrát, Alt ho zpomalí.'))));};
 
 // ---------------------------------------------------------------- rebuild all
-U.rebuild=function(){U.init();U.header();U.lods();U.selections();U.proxies();U.memory();U.props();U.materials();U.anim();U.heat();U.claude();U.helpPane();};
+U.rebuild=function(){U.init();U.header();U.lods();U.selections();U.proxies();U.memory();U.props();U.materials();U.anim();U.heat();U.liv&&U.liv();U.lightsPane&&U.lightsPane();U.claude();U.helpPane();};
+// the controls, for panes that live in their own files (81_livery_ui.js)
+Object.assign(U,{h,btn,lbl,sub,seg,numIn,rng,cols,col,empty,eyeBtn,setCount,swatch});
+U.isTab=id=>activeTab===id;
 
 // ---------------------------------------------------------------- file browser
 U.browse=function(startDir,opts){
