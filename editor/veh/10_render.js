@@ -465,6 +465,8 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
    gl.depthMask(true);gl.disable(gl.BLEND);}};
  const nmatOf=(m)=>[m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10]];
  for(const L of VEH.lods){if(!L.visible||L.cat==='memory')continue;drawLodMesh(L,ident,nmatOf(ident),1,false);}
+ // a character next to the model (25_actor.js)
+ if(VEH.actor&&VEH.actor.draw)VEH.actor.draw(drawLodMesh,nmatOf);
  // proxies of the active LOD (frames drawn later; meshes now)
  const proxyMats=[];
  if(A&&view.proxies&&A.proxies.length){
