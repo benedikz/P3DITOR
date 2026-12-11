@@ -386,10 +386,13 @@ function bindMaterial(pr,g,L,alphaMul){
  gl.uniform1i(pr.u.uNo,1);gl.uniform1i(pr.u.hasNo,hasNo);gl.uniform1i(pr.u.uSm,2);gl.uniform1i(pr.u.hasSm,hasSm);gl.uniform1i(pr.u.uMc,3);gl.uniform1i(pr.u.hasMc,hasMc);
  const d=rv&&rv.data?rv.data:null;
  const v4=(a,def)=>{if(Array.isArray(a)&&a.length>=3)return [a[0],a[1],a[2],a.length>3?a[3]:1];return def;};
- gl.uniform4fv(pr.u.uAmb,v4(d&&d.ambient,[1,1,1,1]));
- gl.uniform4fv(pr.u.uDif,v4(d&&d.diffuse,[1,1,1,1]));
- gl.uniform4fv(pr.u.uForced,v4(d&&d.forcedDiffuse,[0,0,0,0]));
- gl.uniform4fv(pr.u.uEmis,v4(d&&d.emmisive,[0,0,0,0]));
+ // the BI Skin shader (character heads and bodies) keeps its rvmat colours on its own scale (ambient 4.4,
+ // diffuse 0.29): read as a plain material it burns to flat white, so skin is shown as an ordinary lit surface
+ const skin=!!(d&&Array.isArray(d.ambient)&&Math.max(d.ambient[0],d.ambient[1],d.ambient[2])>1.5);
+ gl.uniform4fv(pr.u.uAmb,skin?[0.55,0.55,0.55,1]:v4(d&&d.ambient,[1,1,1,1]));
+ gl.uniform4fv(pr.u.uDif,skin?[0.95,0.95,0.95,1]:v4(d&&d.diffuse,[1,1,1,1]));
+ gl.uniform4fv(pr.u.uForced,skin?[0,0,0,0]:v4(d&&d.forcedDiffuse,[0,0,0,0]));
+ gl.uniform4fv(pr.u.uEmis,skin?[0,0,0,0]:v4(d&&d.emmisive,[0,0,0,0]));
  gl.uniform4fv(pr.u.uSpec,v4(d&&d.specular,[0.2,0.2,0.2,1]));
  gl.uniform1f(pr.u.uSpecPow,d&&typeof d.specularPower==='number'?d.specularPower:30);
  gl.uniform1f(pr.u.uAlpha,alphaMul);
