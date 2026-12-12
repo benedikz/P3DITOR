@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-r"""Generator MLOD kazetaku RPL_CassettePlayer (VESNA-207). v4 - UNIFIED EXTRUDE.
+r"""Generator MLOD kazetaku DZP_CassettePlayer (VESNA-207). v4 - UNIFIED EXTRUDE.
 
 v4 (2026-08-18, dle feedbacku):
   - JEDNOTNY OBJEKT: predni/zadni plocha = souvisla mrizkova sit; detaily jsou
@@ -18,8 +18,8 @@ import io, math, struct, os, sys
 
 TAU = math.pi * 2
 ONE = bytes([1])
-TEX = r"RevivalPlus\gear\cassette\data\cassette_player_co.paa"
-MAT = r"RevivalPlus\gear\cassette\data\cassette_player.rvmat"
+TEX = r"DAYZEROPlus\gear\cassette\data\cassette_player_co.paa"
+MAT = r"DAYZEROPlus\gear\cassette\data\cassette_player.rvmat"
 
 W, H, D = 0.30, 0.225, 0.075
 hx, hy, hz = W/2, H/2, D/2
@@ -523,4 +523,4 @@ def write(path, vis, geo, mass=3.0):
 
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.abspath(__file__))
-write(os.path.join(OUT, "RPL_CassettePlayer.p3d"), build_visual(), build_geo())
+write(os.path.join(OUT, "DZP_CassettePlayer.p3d"), build_visual(), build_geo())

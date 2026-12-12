@@ -26,7 +26,7 @@ stredem). Vypadalo to jako plastova siska: UV rozplacle pres trojuhelnik ukaze
 jen jeho vyrez, ne cely list, a vysledek byl cikcak pas svetlych facet.
 
     py tools/make_beerhop.py out.json
-    py mlod_edit.py bakenew out.json RPL_BeerHop.p3d 0.01
+    py mlod_edit.py bakenew out.json DZP_BeerHop.p3d 0.01
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ STEM = (0.20, 0.50, 0.558, 0.588)        # vodorovny prut, highlight bezi po del
 CAP = (0.112, 0.158, 0.556, 0.602)       # prurez stonkem
 BODY = (0.02, 0.05, 0.02, 0.05)          # ciste pozadi, tmavsi nez listeny
 
-TEX_PATH = r"RevivalPlus\gear\food\data\beerhop_co.paa"
+TEX_PATH = r"DAYZEROPlus\gear\food\data\beerhop_co.paa"
 
 # --- tvar jedne hlavky ---------------------------------------------------
 LEN = 0.032          # m, delka hlavky

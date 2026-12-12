@@ -12,4 +12,4 @@ views = [
     ("top",       lambda p: (-p[0], p[2]), lambda p: p[1]),
     ("3q",        lambda p: (-0.7*p[0]+0.7*p[2], p[1]+0.25*(-0.7*p[0]-0.7*p[2])), lambda p: (p[0]+p[2])),
 ]
-render("RPL_CassettePlayer.p3d", "cassette_player_co.png", "preview_v2.png", views)
+render("DZP_CassettePlayer.p3d", "cassette_player_co.png", "preview_v2.png", views)

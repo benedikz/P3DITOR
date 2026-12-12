@@ -2,7 +2,7 @@
 """Parametricke slepici vajicko -> editor .json (dal `mlod_edit.py bakenew`).
 
     py tools/make_egg.py egg.json [--poles=band]
-    py mlod_edit.py bakenew egg.json RPL_Egg.p3d 0.058 --smooth=70 --solid
+    py mlod_edit.py bakenew egg.json DZP_Egg.p3d 0.058 --smooth=70 --solid
     py tools/uv_pack.py egg.json egg_uv.json --keep-uv    # jen sablona + kontroly
 
 Rozmery jsou skutecne vejce velikosti M/L: 57 x 43.5 mm, 58 g. Nejsirsi misto
@@ -32,7 +32,7 @@ tech se neda nic namalovat a hustota je tam rozhozena. LSCM z cepicky udela
 kotouc s kolacovymi vyseky, takze:
 
     py tools/uv_pack.py egg.json egg_uv.json     # 4 plátky, 0.109 mm na texel
-    py mlod_edit.py bakenew egg_uv.json RPL_Egg.p3d 0.058 --smooth=70 --solid
+    py mlod_edit.py bakenew egg_uv.json DZP_Egg.p3d 0.058 --smooth=70 --solid
 
 Mapa sveta navic hlasila vyssi prumernou hustotu, nez jaka realne byla - prave
 ty jehlicky u polu zraly texely, ktere se pak pocitaly do prumeru.
@@ -51,7 +51,7 @@ P_POINT = 0.52           # exponent spicate poloviny
 NSEG = 28                # segmentu po obvodu
 NRING = 22               # prstencu mezi poly (bez polu)
 POLE_BAND = 0.12         # jak vysoky pruh listu se necha na kotouce cepicek
-TEX_PATH = r"RevivalPlus\gear\food\data\egg_co.paa"
+TEX_PATH = r"DAYZEROPlus\gear\food\data\egg_co.paa"
 
 
 def radius(t):

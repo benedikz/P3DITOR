@@ -15,8 +15,8 @@ geometry - jinak se model, ktery nesedi na pocatku, nechá pri zpracovani
 prostred a viko skonci jinde. mlod_edit to od commitu f056408 pise na oba.
 
     py tools/make_grinder.py bottom.json top.json
-    py mlod_edit.py bakenew bottom.json RPL_GrinderBody.p3d 0.09
-    py mlod_edit.py bakenew top.json    RPL_GrinderLid.p3d  0.05
+    py mlod_edit.py bakenew bottom.json DZP_GrinderBody.p3d 0.09
+    py mlod_edit.py bakenew top.json    DZP_GrinderLid.p3d  0.05
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ import sys
 # --- atlas -----------------------------------------------------------------
 # Bloky nalezene automaticky (obsah proti cernemu pozadi), polomery kotoucu
 # stazene na 0.97, aby se nevzorkovalo pozadi u okraje.
-TEX_PATH = r"RevivalPlus\gear\smokes\data\grinder_rawr_co.paa"
+TEX_PATH = r"DAYZEROPlus\gear\smokes\data\grinder_rawr_co.paa"
 
 LID_TOP = ((0.2193, 0.2102), 0.1903)     # kotouc s logem RAWR (stred, polomer)
 CHAMBER = ((0.6065, 0.1803), 0.1655)     # komora se zuby a dirami - do ni se kouka

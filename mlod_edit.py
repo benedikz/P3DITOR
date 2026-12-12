@@ -23,7 +23,7 @@ bake flipuje zpet (flag flipX v JSON).
 """
 import base64, io, json, math, os, struct, sys
 
-DEF_TEX = r"RevivalPlus\gear\cassette\data\cassette_player_co.paa"
+DEF_TEX = r"DAYZEROPlus\gear\cassette\data\cassette_player_co.paa"
 ONE = bytes([1])
 
 
@@ -2511,7 +2511,7 @@ matSel.onchange=function(){activeMat=+this.value;fitTex();drawTex();rebuild();};
 document.getElementById('matAdd').onclick=async()=>{
  const name=await dzPrompt('Název selekce/materiálu (ascii, bez mezer):','camo','Nový materiál');
  if(!name)return;
- const path='RevivalPlus\\gear\\custom\\data\\'+name+'_co.paa';
+ const path='DAYZEROPlus\\gear\\custom\\data\\'+name+'_co.paa';
  materials.push({name:name,path:path,img:null,tex:null});
  activeMat=materials.length-1;refreshMats();
  document.getElementById('fileTex').click();};

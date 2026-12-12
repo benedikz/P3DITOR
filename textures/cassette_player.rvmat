@@ -10,7 +10,7 @@ PixelShaderID = "Super";
 VertexShaderID = "Super";
 class Stage1
 {
-	texture = "RevivalPlus\gear\cassette\data\cassette_player_nohq.paa";
+	texture = "DAYZEROPlus\gear\cassette\data\cassette_player_nohq.paa";
 	uvSource = "tex";
 	class uvTransform
 	{
@@ -58,7 +58,7 @@ class Stage4
 };
 class Stage5
 {
-	texture = "RevivalPlus\gear\cassette\data\cassette_player_smdi.paa";
+	texture = "DAYZEROPlus\gear\cassette\data\cassette_player_smdi.paa";
 	uvSource = "tex";
 	class uvTransform
 	{

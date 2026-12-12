@@ -3,7 +3,7 @@
 
     py tools/make_bottle.py glassbottle.json
     py tools/uv_pack.py glassbottle.json glassbottle_uv.json --seam-tol=15
-    py mlod_edit.py bakenew glassbottle_uv.json RPL_GlassBottle.p3d 0.36 --smooth=55 --solid
+    py mlod_edit.py bakenew glassbottle_uv.json DZP_GlassBottle.p3d 0.36 --smooth=55 --solid
 
 Silueta je z fotky (`Screenshot 2026-08-22 at 14.23.27.png`): korunkove vicko,
 kratke hrdlo a **dlouhy primy konus** na telo - typicka sodovkova lahev, ne
@@ -31,7 +31,7 @@ nedelit plast" - jinak by optimalizator koupil 3 % hustoty za ctyri svy skrz
 etiketu:
 
     py tools/uv_pack.py glassbottle.json glassbottle_uv.json --seam-tol=15
-    py mlod_edit.py bakenew glassbottle_uv.json RPL_GlassBottle.p3d 0.36 --smooth=55 --solid
+    py mlod_edit.py bakenew glassbottle_uv.json DZP_GlassBottle.p3d 0.36 --smooth=55 --solid
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ import json
 import math
 import sys
 
-TEX_PATH = r"RevivalPlus\gear\drinks\data\glassbottle_co.paa"
+TEX_PATH = r"DAYZEROPlus\gear\drinks\data\glassbottle_co.paa"
 
 NSEG = 24                # segmentu po obvodu lahve
 NCAP = 63                # segmentu po obvodu vicka (3 na vroubek)

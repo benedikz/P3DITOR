@@ -19,12 +19,12 @@ try{const s=parseFloat(localStorage.getItem('p3d.sun'));if(isFinite(s))VEH.view.
 // key, label, hiddenSelections indices, name pattern, config key of the lit rvmat
 const FUNCS=[
  {k:'low',     t:'Potkávací',          idx:[0,1], mat:'frontReflectorMatOn'},
- {k:'high',    t:'Dálková',            re:/^light_highbeam/i, mat:'rplHighbeamMatOn'},
+ {k:'high',    t:'Dálková',            re:/^light_highbeam/i, mat:'dzpHighbeamMatOn'},
  {k:'tail',    t:'Obrysová / koncová', idx:[6,7], mat:'TailReflectorMatOn'},
  {k:'brake',   t:'Brzdová',            idx:[2,3], re:/^light_brake_3/i, mat:'brakeReflectorMatOn'},
  {k:'reverse', t:'Zpátečka',           idx:[4,5], mat:'ReverseReflectorMatOn'},
- {k:'blinkL',  t:'Blinkr levý',        re:/^light_blinker_1_/i, mat:'rplBlinkerMatOn', blink:true},
- {k:'blinkR',  t:'Blinkr pravý',       re:/^light_blinker_2_/i, mat:'rplBlinkerMatOn', blink:true},
+ {k:'blinkL',  t:'Blinkr levý',        re:/^light_blinker_1_/i, mat:'dzpBlinkerMatOn', blink:true},
+ {k:'blinkR',  t:'Blinkr pravý',       re:/^light_blinker_2_/i, mat:'dzpBlinkerMatOn', blink:true},
  {k:'dash',    t:'Palubka',            idx:[8], mat:'dashboardMatOn'},
 ];
 LT.FUNCS=FUNCS;
@@ -46,10 +46,10 @@ function funcOfName(name,cfgIdx){
   if(F.re&&F.re.test(name||''))return i;}
  return -1;}
 LT.matOf=function(i){const c=cfg();return c?(c[FUNCS[i].mat]||null):null;};
-// a car may ship lit sheets too (the Jasan: rplLampTexOn for the lamps, rplLensTexOn for the
+// a car may ship lit sheets too (the Jasan: dzpLampTexOn for the lamps, dzpLensTexOn for the
 // tail lens - its script swaps them in with the lit rvmat), so the editor swaps them as well
 LT.litTex=function(i,faceTex){const c=cfg();if(!c)return null;const k=FUNCS[i].k;if(k==='dash')return null;
- const on=(k==='tail'?c.rplLensTexOn:c.rplLampTexOn)||null,off=(k==='tail'?c.rplLensTexOff:c.rplLampTexOff)||null;
+ const on=(k==='tail'?c.dzpLensTexOn:c.dzpLampTexOn)||null,off=(k==='tail'?c.dzpLensTexOff:c.dzpLampTexOff)||null;
  // only faces on that very sheet: a selection can also hold faces on another one (the Jasan's
  // side repeaters are on jasan_lights_co, the blades on jasan_lamps_co)
  const norm=s=>String(s||'').toLowerCase().replace(/\//g,'\\').replace(/^\\+/,'');

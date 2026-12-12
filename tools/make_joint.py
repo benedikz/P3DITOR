@@ -23,7 +23,7 @@ rucniho balení vyjde. Vejir se mapuje polarne: jeho stred lezi na hrotu, takze
 prehyby na textuře miri presne tam, kam se skutecne sbihaji zahyby geometrie.
 
     py tools/make_joint.py out.json
-    py mlod_edit.py bakenew out.json RPL_Joint.p3d 0.003
+    py mlod_edit.py bakenew out.json DZP_Joint.p3d 0.003
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ PAPER = (0.035, 0.965, 0.578, 0.695)     # dlouhy linkovany pruh
 FAN_C = (0.755, 0.270)                   # stred radialniho vejire prehybu
 FAN_R = 0.200                            # pouzitelny polomer vejire v UV
 HERB = (0.326, 0.533, 0.791, 0.900)      # placka nadrcene travy
-TEX_PATH = r"RevivalPlus\gear\smokes\data\joint_co.paa"
+TEX_PATH = r"DAYZEROPlus\gear\smokes\data\joint_co.paa"
 
 MM_PER_UV = 271.0        # z jednoho obtoceni pruhu kolem obvodu
 

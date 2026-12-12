@@ -4,12 +4,12 @@ joint3.json
 joint4.json
 joint_co.png
 joint_nahled.png
-RPL_Joint.p3d
+DZP_Joint.p3d
 g_body.json
 g_lid.json
 grinder_nahled.png
-RPL_GrinderBody.p3d
-RPL_GrinderLid.p3d
+DZP_GrinderBody.p3d
+DZP_GrinderLid.p3d
 grinder_vnitrek.png
 
 # vygenerovane modely a UV sablony (stejne jako joint/grinder vyse)
@@ -17,8 +17,8 @@ egg.json
 egg_uv.json
 glassbottle.json
 glassbottle_uv.json
-RPL_Egg.p3d
-RPL_GlassBottle.p3d
+DZP_Egg.p3d
+DZP_GlassBottle.p3d
 *_uv_layout.png
 *_uv_mask.png
 *_uv_key.png

@@ -284,7 +284,7 @@ proseknout šupinu pod sebou — a rozestup kusů; obojí je vyladěné na nulu.
 
 ```
 py tools/make_beerhop.py out.json && py tools/xsect.py out.json
-py mlod_edit.py bakenew out.json RPL_BeerHop.p3d 0.01
+py mlod_edit.py bakenew out.json DZP_BeerHop.p3d 0.01
 ```
 
 600 trojúhelníků, 696 bodů, 46 × 23 × 70 mm. `TEX_PATH` v generátoru je odhad
@@ -444,7 +444,7 @@ zvlášť, z vyplněné plochy listu a povrchu modelu (vejce: 0,084 mm na texel)
 ### `tools/make_bottle.py` — skleněná láhev s korunkovým víčkem
 
     py tools/make_bottle.py glassbottle.json
-    py mlod_edit.py bakenew glassbottle.json RPL_GlassBottle.p3d 0.36 --smooth=55 --solid
+    py mlod_edit.py bakenew glassbottle.json DZP_GlassBottle.p3d 0.36 --smooth=55 --solid
     py tools/uv_pack.py glassbottle.json glassbottle_uv.json --keep-uv
 
 1107 bodů, 2097 trojúhelníků, 63,3 × 241,7 × 63,3 mm. Silueta je z fotky
@@ -474,7 +474,7 @@ varianta z LSCM.
 ### `tools/make_egg.py` — slepičí vejce
 
     py tools/make_egg.py egg.json [--poles=band]
-    py mlod_edit.py bakenew egg.json RPL_Egg.p3d 0.058 --smooth=70 --solid
+    py mlod_edit.py bakenew egg.json DZP_Egg.p3d 0.058 --smooth=70 --solid
     py tools/uv_pack.py egg.json egg_uv.json --keep-uv
 
 618 bodů, 1232 trojúhelníků, 57 × 43,5 mm, 55,7 cm³ (skutečné vejce téhle
@@ -586,5 +586,5 @@ stěny nechá na stovkách trojúhelníků — `planar_remesh.py` ho nahrazuje.
   (`render_mlod.py`, `preview.py`), analýza atlasu s detekcí prvků
   (`analyze_atlas.py`, `crop_grid.py`)
 - `textures/` — textury kazeťáku (co/nohq/smdi PNG + rvmat)
-- `models/` — RPL_CassettePlayer.p3d (aktuální model)
+- `models/` — DZP_CassettePlayer.p3d (aktuální model)
 - `editor/` — vygenerovaný kazetak_editor.html (regenerovatelný exportem)
