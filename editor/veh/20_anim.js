@@ -161,11 +161,16 @@ A.apply=function(){
   if(!L.bind.any){continue;}
   const n=L.npts,base=L.basePos,cur=L.curPos;
   const acc=new Float32Array(n*3),ws=new Float32Array(n);
+  // the turn each point gets (file space, 3x3 by columns): its normals turn with it
+  const rot=new Float32Array(n*9);
   for(const bd of L.bind.bones){const b=A.boneMap[bd.key];const M=b.M;
    if(b.hidden)for(const f of bd.faces)hidden.add(f);
    for(let k=0;k<bd.idx.length;k++){const i=bd.idx[k],w=bd.w[k];if(!w)continue;
     const x=base[i*3],y=base[i*3+1],z=base[i*3+2];
-    acc[i*3]+=w*(M[0]*x+M[4]*y+M[8]*z+M[12]);acc[i*3+1]+=w*(M[1]*x+M[5]*y+M[9]*z+M[13]);acc[i*3+2]+=w*(M[2]*x+M[6]*y+M[10]*z+M[14]);ws[i]+=w;}}
+    acc[i*3]+=w*(M[0]*x+M[4]*y+M[8]*z+M[12]);acc[i*3+1]+=w*(M[1]*x+M[5]*y+M[9]*z+M[13]);acc[i*3+2]+=w*(M[2]*x+M[6]*y+M[10]*z+M[14]);ws[i]+=w;
+    for(let c=0;c<3;c++)for(let r=0;r<3;r++)rot[i*9+c*3+r]+=w*M[c*4+r];}}
+  for(let i=0;i<n;i++){const rest=Math.max(0,1-ws[i]);if(rest>0){rot[i*9]+=rest;rot[i*9+4]+=rest;rot[i*9+8]+=rest;}}
+  L.curRot=rot;L.rotOn=ws;
   for(let i=0;i<n;i++){const w=ws[i];
    if(w<=0){cur[i*3]=base[i*3];cur[i*3+1]=base[i*3+1];cur[i*3+2]=base[i*3+2];continue;}
    const rest=Math.max(0,1-w),d=Math.max(1,w);

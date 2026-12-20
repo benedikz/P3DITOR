@@ -212,7 +212,12 @@ VEH.buildGeometry=function(L){
   const r=du1*dv2-du2*dv1;if(Math.abs(r)<1e-12)return [1,0,0];
   const ir=1/r;return norm3([(e1[0]*dv2-e2[0]*dv1)*ir,(e1[1]*dv2-e2[1]*dv1)*ir,(e1[2]*dv2-e2[2]*dv1)*ir]);};
  const P=i=>[-pos[i*3],pos[i*3+1],pos[i*3+2]];           // file -> disp
- const N=i=>i>=0&&i*3+2<nrm.length?[-nrm[i*3],nrm[i*3+1],nrm[i*3+2]]:null;
+ // an animated point's normal turns with it (file space), then file -> disp
+ const rot=L.curRot,on=L.rotOn;
+ const NR=(i,p)=>{if(i<0||i*3+2>=nrm.length)return null;const x=nrm[i*3],y=nrm[i*3+1],z=nrm[i*3+2];
+  if(!rot||!on||!(on[p]>0))return [-x,y,z];const m=p*9;
+  const a=rot[m]*x+rot[m+3]*y+rot[m+6]*z,b=rot[m+1]*x+rot[m+4]*y+rot[m+7]*z,c=rot[m+2]*x+rot[m+5]*y+rot[m+8]*z;
+  const l=Math.hypot(a,b,c)||1;return [-a/l,b/l,c/l];};
  L.faceTri=new Int32Array(nf);                            // first triangle index of each face
  for(const g of groups.values()){
   g.start=tri*3;
@@ -230,7 +235,7 @@ VEH.buildGeometry=function(L){
    // (a reflection) turns it outward here, so this already points out.
    fn[0]=gn[0]/gl_;fn[1]=gn[1]/gl_;fn[2]=gn[2]/gl_;
    const tg=tanOf(a,b,c,uv(0),uv(1),uv(2));
-   const emit=(k)=>{const p=P(vi[k]);let n=(L.cat==='visual'||L.cat==='shadow')?N(ni[k]):null;if(!n)n=fn;
+   const emit=(k)=>{const p=P(vi[k]);let n=(L.cat==='visual'||L.cat==='shadow')?NR(ni[k],vi[k]):null;if(!n)n=fn;
     const u=uv(k);
     data[o++]=p[0];data[o++]=p[1];data[o++]=p[2];data[o++]=n[0];data[o++]=n[1];data[o++]=n[2];
     data[o++]=u[0];data[o++]=u[1];data[o++]=col[0];data[o++]=col[1];data[o++]=col[2];

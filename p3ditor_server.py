@@ -11,7 +11,7 @@ Editor endpoints (GET unless noted)
   /api/proxy?path=          referenced proxy p3d (game path or absolute), same JSON
   /api/tex?path=            PNG for a .paa / .png / '#(argb..)color(..)' texture
   /api/rvmat?path=          parsed rvmat
-  /api/browse?dir=          directory listing (folders + .p3d)
+  /api/browse?dir=&ext=     directory listing (folders + .p3d, or files of ext)
   /api/resolve?path=        game path -> absolute path
   POST /api/save            {path, lods:[..], backup:true} -> writes MLOD (+ .bak)
   POST /api/shot            {png:dataURL, name} -> .cache/shots/name.png
@@ -687,7 +687,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/resolve":
                 return self._json({"ok": True, "path": resolve_path(q.get("path", ""), q.get("rel"))})
             if p == "/api/browse":
-                return self._browse(q.get("dir", ""))
+                return self._browse(q.get("dir", ""), q.get("ext", ""))
             if p == "/api/file":
                 path = resolve_path(q.get("path", ""))
                 if not path:
@@ -747,8 +747,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._file(png, None, cache=True)
         return self._file(path, None, cache=True)
 
-    def _browse(self, d):
+    def _browse(self, d, ext=""):
         d = (d or "").strip().strip('"')
+        want = "." + ext.strip().lstrip(".").lower() if ext else ".p3d"
         if not d:
             roots = [P_DRIVE]
             for extra in (os.path.dirname(HERE), "C:\\repos"):
@@ -765,7 +766,7 @@ class Handler(BaseHTTPRequestHandler):
                 full = os.path.join(d, name)
                 if os.path.isdir(full):
                     dirs.append({"name": name, "path": full})
-                elif name.lower().endswith(".p3d"):
+                elif name.lower().endswith(want):
                     files.append({"name": name, "path": full, "size": os.path.getsize(full)})
         except PermissionError:
             pass
