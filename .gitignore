@@ -29,3 +29,20 @@ textures/vvv.mp4
 
 # cache serveru: prevedene textury (paa->png), screenshoty z mostu, log
 .cache/
+
+# trezor (tools/make_safe*.py): vygenerovane modely, JSONy, nahledy, kontrolni textura a zvuky
+DZP_Safe.p3d
+models/DZP_Safe*.p3d
+safe.json
+models/safe*.json
+safe_hud.png
+sounds/
+textures/*preview.png
+textures/rust_check.png
+textures/safe_checker_co.*
+
+# screenshoty a review z mostu v koreni, log serveru
+shot*.png
+rv*.json
+review_*.json
+serve.log

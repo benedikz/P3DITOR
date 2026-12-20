@@ -130,6 +130,39 @@ def cmd_export(p3d_path, tex_path, out_path):
           % (os.path.basename(p3d_path), len(pts), len(tris), len(mats), out_path, os.path.getsize(out_path)//1024))
 
 
+def _load_extras(json_path):
+    """Selekce a memory body z JSONu, kdyz je generator posila."""
+    mesh = json.load(io.open(json_path, encoding='utf-8'))
+    return mesh.get("selections") or {}, mesh.get("memory") or {}
+
+
+def _write_memory(out, memory):
+    """Memory LOD: jen body, kazda selekce je pojmenovana skupina bodu."""
+    pts, groups = [], {}
+    for name, ps in memory.items():
+        idx = []
+        for p in ps:
+            idx.append(len(pts))
+            pts.append(p)
+        groups[name] = idx
+    out.write(b'P3DM'); out.write(struct.pack('<ii', 28, 256))
+    out.write(struct.pack('<iii', len(pts), 0, 0))
+    out.write(struct.pack('<i', 0))
+    for p in pts:
+        out.write(struct.pack('<fffi', -p[0], p[1], p[2], 0))
+    out.write(b'TAGG')
+    for name, idx in groups.items():
+        flag = bytearray(len(pts))
+        for i in idx:
+            flag[i] = 1
+        out.write(ONE)
+        out.write(name.encode('ascii', 'replace')+b'\x00')
+        out.write(struct.pack('<i', len(pts)))
+        out.write(bytes(flag))
+    out.write(ONE); out.write(b'#EndOfFile#\x00'); out.write(struct.pack('<i', 0))
+    out.write(struct.pack('<f', 1.0e15))
+
+
 def _load_mesh(json_path):
     mesh = json.load(io.open(json_path, encoding='utf-8'))
     pts = mesh["pts"]; tris = mesh["faces"]
@@ -202,9 +235,9 @@ def _smooth_normals(pts, tris, fn, deg):
     return corner
 
 
-def _write_visual(out, pts, tris, mats, smooth=0.0, inner_shell=True):
+def _write_visual(out, pts, tris, mats, smooth=0.0, inner_shell=True, sels=None):
     """Visual LOD: normaly (ploche nebo slite), volitelny interior shell,
-    TAGG selekce per material."""
+    TAGG selekce per material a volitelne pojmenovane selekce (sels)."""
     if not inner_shell:
         # Bez interior shellu zacne poprve v zivote rozhodovat vinuti: JSONy z
         # editoru (i generatoru) jsou navinute pro editor-space a flipX pri
@@ -212,14 +245,20 @@ def _write_visual(out, pts, tris, mats, smooth=0.0, inner_shell=True):
         # DOVNITR a ve hre by bylo cerne. Se shellem to nikdo nepoznal, protoze
         # tam byly oba smery. Test je znamenko objemu, ne poloha vuci teziste -
         # to plati i pro nekonvexni telo.
+        #
+        # Znamenko: souborovy prostor DayZ je levotocivy, takze teleso s
+        # normalami VEN ma timhle pravotocivym vzorcem objem ZAPORNY. Overeno
+        # 2026-12-19 na nasich modelech, ktere ve hre vypadaji spravne
+        # (dzp_composter -2.59, dzp_beehive -0.050, dzp_barricade -0.45);
+        # trezor jako jediny vysel kladny (+0.081) a ve hre byl naruby.
         vol = 0.0
         for t in tris:
             a, b, c = (pts[t["v"][k]] for k in range(3))
             vol += (a[0]*(b[1]*c[2]-b[2]*c[1]) - a[1]*(b[0]*c[2]-b[2]*c[0])
                     + a[2]*(b[0]*c[1]-b[1]*c[0])) / 6.0
-        if vol < 0:
+        if vol > 0:
             print("  (--solid: vinuti bylo naruby, obracim %d facet; objem %.2f cm3)"
-                  % (len(tris), -vol*1e6))
+                  % (len(tris), vol*1e6))
             tris = [{"v": [t["v"][0], t["v"][2], t["v"][1]],
                      "uv": [t["uv"][0], t["uv"][2], t["uv"][1]],
                      "m": t.get("m", 0)} for t in tris]
@@ -286,6 +325,21 @@ def _write_visual(out, pts, tris, mats, smooth=0.0, inner_shell=True):
         out.write(mat["name"].encode('ascii', 'replace')+b'\x00')
         out.write(struct.pack('<i', len(pts)+len(allf)))
         out.write(bytes(pflag)); out.write(bytes(fflag))
+    # pojmenovane selekce ze vstupniho JSONu (animovane dily). Facy se v nich
+    # cisluji tak, jak prisly z generatoru; interior shell je az za nimi, takze
+    # se indexy neposouvaji.
+    for name, faces in (sels or {}).items():
+        pflag = bytearray(len(pts))
+        fflag = bytearray(len(allf))
+        for fi in faces:
+            if 0 <= fi < len(allf):
+                fflag[fi] = 1
+                for vi in allf[fi][0]:
+                    pflag[vi] = 1
+        out.write(ONE)
+        out.write(name.encode('ascii', 'replace')+b'\x00')
+        out.write(struct.pack('<i', len(pts)+len(allf)))
+        out.write(bytes(pflag)); out.write(bytes(fflag))
     # autocenter=0 musi byt i na visual LODu, ne jen na geometry: model, ktery
     # nesedi na pocatku (napr. horni dil drticky modelovany v zavrene pozici),
     # by se jinak nechal pri zpracovani prostred a attachment by sedel jinde.
@@ -312,6 +366,7 @@ def cmd_bake(p3d_path, json_path, out_path):
 
 def cmd_bakenew(json_path, out_path, mass=3.0, smooth=0.0, inner_shell=True):
     pts, tris, mats = _load_mesh(json_path)
+    sels, memory = _load_extras(json_path)
     xs = [p[0] for p in pts]; ys = [p[1] for p in pts]; zs = [p[2] for p in pts]
     x0, x1, y0, y1, z0, z1 = min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)
     box = [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1),
@@ -319,7 +374,7 @@ def cmd_bakenew(json_path, out_path, mass=3.0, smooth=0.0, inner_shell=True):
     bq = [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
     out = io.BytesIO()
     out.write(b'MLOD'); out.write(struct.pack('<i', 257)); out.write(struct.pack('<i', 3))
-    _write_visual(out, pts, tris, mats, smooth, inner_shell)
+    _write_visual(out, pts, tris, mats, smooth, inner_shell, sels)
     def geo_lod(res, geom):
         out.write(b'P3DM'); out.write(struct.pack('<ii', 28, 256))
         out.write(struct.pack('<iii', 8, 6, 6))
@@ -349,7 +404,10 @@ def cmd_bakenew(json_path, out_path, mass=3.0, smooth=0.0, inner_shell=True):
         out.write(ONE); out.write(b'#EndOfFile#\x00'); out.write(struct.pack('<i', 0))
         out.write(struct.pack('<f', res))
     geo_lod(1.0e13, True)
-    geo_lod(1.0e15, False)
+    if memory:
+        _write_memory(out, memory)
+    else:
+        geo_lod(1.0e15, False)
     open(out_path, 'wb').write(out.getvalue())
     print("bakenew: %d pts, %d tris, %d mat, bbox %.3fx%.3fx%.3f -> %s"
           % (len(pts), len(tris), len(mats), x1-x0, y1-y0, z1-z0, out_path))
