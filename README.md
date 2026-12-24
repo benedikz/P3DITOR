@@ -74,6 +74,7 @@ Editor otevírá a ukládá i `.e3m`, vlastní formát pro zara-engine. Specifik
 
 ```
 py mlod_edit.py e3m convert <model.p3d> <model.e3m>    # a opačně
+py mlod_edit.py e3m convert <model.glb> <model.e3m>    # z Blenderu; rovnou do modu ho dá zara-engine/tools/make_model.py
 py mlod_edit.py e3m check <model>
 py mlod_edit.py e3m maps <model.e3m>                   # textury pro engine do PNG, jen naše
 py mlod_edit.py e3m dump <model>                       # popis v JSON

@@ -1200,11 +1200,15 @@ def _check_states(m, meshes, seen, say):
 # ---------------------------------------------------------------- command line
 
 def load_any(path):
-    """(E3M) from a .p3d with its model.cfg, or from an .e3m"""
+    """(E3M) from a .p3d with its model.cfg, from an .e3m or from a .glb"""
     with open(path, "rb") as f:
         data = f.read()
     if data[:4] == MAGIC:
         return parse(data)
+    if path.lower().endswith((".glb", ".gltf")):
+        from . import glb
+        m, m.lost = glb.load(path)
+        return m
     stem = os.path.splitext(os.path.basename(path))[0]
     mc = cfg.find_up(os.path.dirname(os.path.abspath(path)), "model.cfg")
     info = cfg.model_cfg_info(cfg.parse_file(mc), stem) if mc else None
@@ -1274,7 +1278,13 @@ def main(argv):
         for x in export_maps(argv[1]):
             print("bez textur, patří Bohemii nebo chybí:", x)
         return 0
-    m = load_any(argv[1])
+    if argv[0] == "convert" and argv[1].lower().endswith((".glb", ".gltf")):
+        from . import glb
+        m, notes = glb.load(argv[1], textures=os.path.join(os.path.dirname(os.path.abspath(argv[2])), "textures"))
+        for x in notes:
+            print("pozor:", x)
+    else:
+        m = load_any(argv[1])
     if argv[0] == "dump":
         print(json.dumps(m.meta, ensure_ascii=False, indent=1))
         return 0

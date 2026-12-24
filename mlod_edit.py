@@ -15,7 +15,7 @@ Pouziti:
       - novy model od nuly: geometry LOD = kolizni kvadr z bounding boxu,
         autocenter=0, Component01+#Mass#
   py mlod_edit.py e3m convert <in> <out> | check <model> | dump <model>
-      - prevod .p3d <-> .e3m, kontrola a vypis popisu (p3dlib/e3m.py)
+      - prevod .p3d <-> .e3m a .glb -> .e3m, kontrola a vypis popisu (p3dlib/e3m.py)
 
 Materialy: kazda faca nese index materialu {name, path}; bake zapise per-face
 texturu (path) + rvmat (path s _co.paa -> .rvmat) a TAGG selekci se jmenem
