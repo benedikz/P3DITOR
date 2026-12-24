@@ -34,6 +34,7 @@ function sub(text){return h('div',{class:'sub'},text);}
 // ---------------------------------------------------------------- icons
 // 24x24, stroke only, currentColor, so one set reads on any panel shade.
 const ICONS={
+ e3m:'M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5L12 2.5zM8.5 9h7M8.5 12h5M8.5 15h7',
  view:'M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z|c12,12,3',
  lod:'M12 2.5 2.5 7.2 12 11.9l9.5-4.7L12 2.5zM2.5 16.8 12 21.5l9.5-4.7M2.5 12 12 16.7 21.5 12',
  sel:'M3.5 3.5l6.4 15.4 2.3-6.7 6.7-2.3L3.5 3.5z',
@@ -188,6 +189,7 @@ const TABS=[
  ['props','Vlastnosti','vprops'],
  ['mat','Materiály','vmat'],
  ['anim','Animace','vanim'],
+ ['e3m','E3M','ve3m'],
  ['heat','Zaměření','vheat'],
  ['light','Světla','vlight'],
  ['liv','Polep','vliv'],
@@ -266,7 +268,7 @@ U.init=function(){
  if(isl&&VEH.served){
   const mk=(id,icon,text,fn,cls)=>h('button',{id:id,class:cls||'',onclick:fn},ico(icon),h('span',{},text));
   const only=(id,icon,title,fn)=>h('button',{id:id,class:'ionly vonly',title:title,onclick:fn},ico(icon));
-  isl.insertBefore(mk('vOpen','folder','Otevřít .p3d',()=>U.openDialog()),isl.firstChild);
+  isl.insertBefore(mk('vOpen','folder','Otevřít model',()=>U.openDialog()),isl.firstChild);
   isl.appendChild(h('div',{class:'isep vonly'}));
   isl.appendChild(mk('vSave','save','Uložit',()=>E().save(),'primary vonly'));
   isl.appendChild(mk('vSaveAs','saveas','Uložit jako',()=>U.saveAs(),'vonly'));
@@ -484,7 +486,7 @@ U.toGamePath=function(abs){
  if(best)rel=best[0]+abs.slice(best[1].length);
  else if(/^P:\\/i.test(abs))rel=abs.slice(3);
  else rel=abs;
- rel=rel.replace(/\.p3d$/i,'');
+ rel=rel.replace(/\.(p3d|e3m)$/i,'');
  return '\\'+rel.replace(/^\\+/,'');};
 
 // ---------------------------------------------------------------- memory
@@ -830,7 +832,7 @@ U.helpPane=function(){
    h('p',{class:'note'},'Číselná pole se dají přetáhnout myší doleva a doprava místo psaní. Shift zrychlí krok desetkrát, Alt ho zpomalí.'))));};
 
 // ---------------------------------------------------------------- rebuild all
-U.rebuild=function(){U.init();U.header();U.lods();U.selections();U.proxies();U.memory();U.props();U.materials();U.anim();U.heat();U.liv&&U.liv();U.lightsPane&&U.lightsPane();U.claude();U.helpPane();};
+U.rebuild=function(){U.init();U.header();U.lods();U.selections();U.proxies();U.memory();U.props();U.materials();U.anim();U.heat();U.liv&&U.liv();U.lightsPane&&U.lightsPane();U.e3m&&U.e3m();U.claude();U.helpPane();};
 // the controls, for panes that live in their own files (81_livery_ui.js)
 Object.assign(U,{h,btn,lbl,sub,seg,numIn,rng,cols,col,empty,eyeBtn,setCount,swatch});
 U.isTab=id=>activeTab===id;
@@ -843,7 +845,7 @@ U.browse=function(startDir,opts){
   if(ov)ov.remove();
   ov=h('div',{id:'vbrowse',class:'on'});
   const box=h('div',{id:'vbrowseBox'});
-  box.appendChild(h('div',{class:'ttl'},opts.title||'Otevřít model (.p3d)'));
+  box.appendChild(h('div',{class:'ttl'},opts.title||'Otevřít model (.p3d, .e3m)'));
   const inp=h('input',{type:'text',placeholder:'cesta ke složce nebo souboru, například P:\\ nebo C:\\repos\\'});
   box.appendChild(inp);
   const recentBox=h('div',{class:'recent'});box.appendChild(recentBox);
@@ -860,7 +862,7 @@ U.browse=function(startDir,opts){
   try{const rec=JSON.parse(localStorage.getItem('p3d.recent')||'[]');for(const r of rec.slice(0,8))recentBox.appendChild(btn(r.split(/[\\/]/).pop(),()=>done(r)));}catch(_e){}
   async function go(dir){
    list.innerHTML='';
-   if(dir&&/\.p3d$/i.test(dir)){done(dir);return;}
+   if(dir&&/\.(p3d|e3m)$/i.test(dir)){done(dir);return;}
    let j;try{j=await VEH.api.browse(dir);}catch(e){list.appendChild(h('div',{class:'it'},e.message));return;}
    cur=j.dir;if(!opts.saveAs)inp.value=cur?cur+'\\':'';
    if(j.parent!==null&&j.parent!==undefined)list.appendChild(h('div',{class:'it up',onclick:()=>go(j.parent)},ico('undo'),'nahoru'));
@@ -870,12 +872,12 @@ U.browse=function(startDir,opts){
   if(opts.saveAs&&opts.name)inp.value=(startDir||'')+'\\'+opts.name;
   go(startDir||'');
   setTimeout(()=>inp.focus(),50);});};
-U.openDialog=async function(){const p=await U.browse(VEH.dir||'',{title:'Otevřít model (.p3d, MLOD)'});if(!p)return;
+U.openDialog=async function(){const p=await U.browse(VEH.dir||'',{title:'Otevřít model (.p3d MLOD nebo .e3m)'});if(!p)return;
  if(VEH.dirty&&!await dzConfirm('Neuložené změny zahodit?','Otevřít'))return;VEH.open(p);};
 U.saveAs=async function(){if(!VEH.model)return;const p=await U.browse(VEH.dir,{title:'Uložit jako',okLabel:'Uložit',saveAs:true,name:VEH.name});if(!p)return;
- let path=p;if(!/\.p3d$/i.test(path))path+='.p3d';
+ let path=p;if(!/\.(p3d|e3m)$/i.test(path))path+=VEH.model.format==='E3M'?'.e3m':'.p3d';
  E().save(path);};
-U.shot=async function(){const url=VEH.screenshot();try{const r=await VEH.api.shot(url,VEH.name.replace(/\.p3d$/i,'')+'_'+Date.now());VEH.toast('Screenshot: '+r.path);}catch(e){VEH.toast(e.message);}};
+U.shot=async function(){const url=VEH.screenshot();try{const r=await VEH.api.shot(url,VEH.name.replace(/\.(p3d|e3m)$/i,'')+'_'+Date.now());VEH.toast('Screenshot: '+r.path);}catch(e){VEH.toast(e.message);}};
 
 // ---------------------------------------------------------------- CSS
 const CSS=`

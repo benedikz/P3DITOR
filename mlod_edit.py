@@ -14,6 +14,8 @@ Pouziti:
     #           dvojnasobek trojuhelniku)
       - novy model od nuly: geometry LOD = kolizni kvadr z bounding boxu,
         autocenter=0, Component01+#Mass#
+  py mlod_edit.py e3m convert <in> <out> | check <model> | dump <model>
+      - prevod .p3d <-> .e3m, kontrola a vypis popisu (p3dlib/e3m.py)
 
 Materialy: kazda faca nese index materialu {name, path}; bake zapise per-face
 texturu (path) + rvmat (path s _co.paa -> .rvmat) a TAGG selekci se jmenem
@@ -3735,6 +3737,10 @@ if __name__ == '__main__':
     if len(sys.argv) >= 2 and sys.argv[1] == 'serve':
         import p3ditor_server
         sys.exit(p3ditor_server.main(sys.argv[2:]))
+    elif len(sys.argv) >= 2 and sys.argv[1] == 'e3m':
+        from p3dlib import e3m
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.exit(e3m.main(sys.argv[2:]))
     elif len(sys.argv) >= 5 and sys.argv[1] == 'export':
         cmd_export(sys.argv[2], sys.argv[3], sys.argv[4])
     elif len(sys.argv) >= 5 and sys.argv[1] == 'bake':

@@ -49,6 +49,7 @@ a dveří, animace v model.cfg, `SimulationModule` v configu) a ukáže:
   (`DoorsDriver`, `wheel*`, `damper*`, `turn*`, `steeringwheel`…), tlačítka
   Otevřít/Zavřít dveře, Točit koly; rotation/rotationX|Y|Z/translation*/direct/
   hide, hierarchie kostí, vážené selekce; proxy (dveře, kola) se hýbou s kostí.
+- **E3M** — kontrola modelu, stavy, pravidla slotů a význam částí (viz níže)
 - **Uložení** — `Uložit` přepíše .p3d (záloha `*.bak_YYYYmmdd_HHMMSS`), `Uložit
   jako` kamkoliv. Nezměněný model se uloží **bajt po bajtu shodně** (hodnoty
   v toleranci JSON zaokrouhlení se přichytí k původním bitům), ověřeno na
@@ -58,6 +59,25 @@ a dveří, animace v model.cfg, `SimulationModule` v configu) a ukáže:
 `GetMemoryPointPos`), soubor je totéž otočené o 180° kolem Y; přepínač
 v Zobrazení. Zobrazení má +X vpravo a −Z do hloubky, takže dveře řidiče jsou
 vlevo, jako ve hře.
+
+### Formát E3M
+
+Editor otevírá a ukládá i `.e3m`, vlastní formát pro zara-engine. Specifikace je v
+`C:\repos\zara-engine\formats\e3m\README.md`, zápis a kontrola v `p3dlib/e3m.py`.
+
+- **Převod:** záložka E3M → `Převést na E3M`, zpátky `Uložit jako P3D`. O formátu rozhoduje přípona,
+  takže funguje i `Uložit jako`. Pohyby se vezmou z `model.cfg`, klidové hodnoty z `config.cpp`.
+- **Stavy:** klik na stav ukáže jen jeho části. `Vzít vybrané části` do něj uloží aktuální výběr.
+- **Sloty:** co slot přijme, kolik kusů a co musí předtím stát.
+- **Kontrola:** běží při každém uložení. Model s chybou se uloží jako koncept, který hra nenačte.
+- **Do P3D se nevejdou** stavy, použití, významy a pohyby. Editor to při ukládání připomene.
+
+```
+py mlod_edit.py e3m convert <model.p3d> <model.e3m>    # a opačně
+py mlod_edit.py e3m check <model>
+py mlod_edit.py e3m maps <model.e3m>                   # textury pro engine do PNG, jen naše
+py mlod_edit.py e3m dump <model>                       # popis v JSON
+```
 
 ### Most pro Claude: `p3ditor_ctl.py`
 

@@ -98,7 +98,7 @@ VEH.api={
  browse(dir){return VEH.api.json('/api/browse?dir='+encodeURIComponent(dir||''));},
  texUrl(path){return '/api/tex?path='+encodeURIComponent(path)+'&rel='+encodeURIComponent(VEH.dir||'');},
  save(path,lods,backup){return VEH.api.json('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({path:path,lods:lods,backup:backup!==false,source:VEH.model?VEH.model.path:null})});},
+   body:JSON.stringify({path:path,lods:lods,backup:backup!==false,source:VEH.model?VEH.model.path:null,e3m:VEH.model&&VEH.model.e3m||null})});},
  shot(png,name,out){return VEH.api.json('/api/shot',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({png:png,name:name,out:out})});},
 };
@@ -132,8 +132,9 @@ VEH.status=function(){
  if(VEH.picked.faces.size||VEH.picked.pts.size)chip('ručně '+VEH.picked.faces.size+'f '+VEH.picked.pts.size+'b','hi');
  chip(VEH.view.space==='file'?'soubor':'engine','mut');
  const m=VEH.model;
- if(m.format&&m.format!=='MLOD')chip(m.format,'warn');
- if(!m.modelcfg)chip('bez model.cfg','mut');
+ if(m.format==='E3M')chip(m.e3mDraft?'E3M koncept':'E3M',m.e3mDraft?'warn':'hi');
+ else if(m.format&&m.format!=='MLOD')chip(m.format,'warn');
+ if(!m.modelcfg&&m.format!=='E3M')chip('bez model.cfg','mut');
  if(m.errors&&m.errors.length)chip('chyby','warn').title=m.errors.join('\n');};
 
 // ---------------------------------------------------------------- LOD runtime

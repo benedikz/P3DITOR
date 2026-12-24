@@ -13,7 +13,8 @@ Editor endpoints (GET unless noted)
   /api/rvmat?path=          parsed rvmat
   /api/browse?dir=&ext=     directory listing (folders + .p3d, or files of ext)
   /api/resolve?path=        game path -> absolute path
-  POST /api/save            {path, lods:[..], backup:true} -> writes MLOD (+ .bak)
+  POST /api/save            {path, lods:[..], backup:true, e3m:meta} -> writes MLOD or E3M by the extension (+ .bak)
+  POST /api/e3m/check       {lods, e3m, source} -> the checker's findings for the unsaved model
   POST /api/shot            {png:dataURL, name} -> .cache/shots/name.png
 
 Claude bridge
@@ -50,7 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from p3dlib import mlod, cfg, paa, odol, fonts  # noqa: E402
+from p3dlib import mlod, cfg, paa, odol, fonts, e3m  # noqa: E402
 import subprocess  # noqa: E402
 
 P_DRIVE = "P:\\"
@@ -230,12 +231,17 @@ def load_model(path, force=False):
         ent["format"] = "MLOD"
         ent["lods"] = lods
         infer_prefix_map(path, lods)
+    elif data[:4] == e3m.MAGIC:
+        ent["format"] = "E3M"
+        ent["e3m"] = e3m.parse(data)
+        ent["lods"] = ent["e3m"].lods
+        infer_prefix_map(path, ent["lods"])
     elif data[:4] == b"ODOL":
         ent["format"] = "ODOL"
         ent["lods"] = []
         ent["odol"] = odol.read_header(path)
     else:
-        raise ValueError("not a p3d (header %r)" % data[:4])
+        raise ValueError("not a p3d or e3m (header %r)" % data[:4])
     with LOCK:
         STATE["models"][path] = ent
         while len(STATE["models"]) > 12:
@@ -264,8 +270,15 @@ def model_json(path, with_cfg=True, force=False):
     out["lods"] = [L.to_json() for L in lods]
     modelcfg = vehicle = None
     errors = []
+    own = ent.get("e3m")
+    if own:
+        out["e3m"] = own.meta
+        out["e3mDraft"] = own.draft
+        modelcfg = e3m.motions_to_cfg(own.meta)
+        if modelcfg:
+            modelcfg["file"] = path
     if with_cfg:
-        mc = cfg.find_up(os.path.dirname(path), "model.cfg")
+        mc = None if own else cfg.find_up(os.path.dirname(path), "model.cfg")
         if mc:
             try:
                 modelcfg = cfg.model_cfg_info(cfg.parse_file(mc), stem)
@@ -276,7 +289,7 @@ def model_json(path, with_cfg=True, force=False):
         cc = cfg.find_up(os.path.dirname(path), "config.cpp")
         if cc:
             try:
-                r = cfg.find_vehicle_class(cfg.parse_file(cc), name)
+                r = cfg.find_vehicle_class(cfg.parse_file(cc), stem)
                 if r:
                     vehicle = OrderedDict(className=r[0], file=cc, cfg=r[1])
             except Exception as e:  # noqa: BLE001
@@ -303,12 +316,40 @@ def model_json(path, with_cfg=True, force=False):
     return out
 
 
-def save_model(path, lods_json, backup=True, source=None):
+def e3m_from_page(lods, meta, ent, path):
+    """the page's LODs and E3M fields as one model; a P3D brings the bones and motions of its model.cfg along"""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    own = ent.get("e3m") if ent else None
+    if own or meta:
+        m = e3m.from_lods(lods, stem, meta or own.meta, extra=own.extra if own else None)
+        m.geometry = own.geometry if own else None
+        return m
+    page = model_json(ent["path"]) if ent else {}
+    veh = page.get("vehicle")
+    return e3m.from_lods(lods, stem, modelcfg=page.get("modelcfg"), vehicle=veh and veh["cfg"])
+
+
+def page_lods(lods_json, base_lods):
+    lods = []
+    for j in lods_json:
+        base = next((B for B in base_lods if abs(B.res - float(j["res"])) <= max(1e-6, abs(B.res) * 1e-6)), None)
+        lods.append(mlod.Lod.from_json(j, keep_raw_from=base))
+    return lods
+
+
+def check_page(j):
+    """the checker's findings for what the page holds now, saved or not"""
+    src = j.get("source")
+    ent = load_model(src) if src and os.path.isfile(src) else None
+    m = e3m_from_page(page_lods(j.get("lods", []), ent["lods"] if ent else []), j.get("e3m"), ent, src or "model")
+    return {"ok": True, "report": e3m.check(m), "lost": m.lost, "e3m": m.meta}
+
+
+def save_model(path, lods_json, backup=True, source=None, meta=None):
     """Write the editor's LODs. `source` is the file the JSON came from; its
     parsed LODs are the base for snapping unchanged values back to the
     original bits (so 'save as' of an untouched model is byte-identical)."""
     path = os.path.abspath(path)
-    base = None
     ent = None
     for cand in ([os.path.abspath(source)] if source else []) + [path]:
         with LOCK:
@@ -320,25 +361,27 @@ def save_model(path, lods_json, backup=True, source=None):
                 ent = None
         if ent is not None:
             break
-    base_lods = ent["lods"] if ent and ent.get("format") == "MLOD" else []
+    base_lods = ent["lods"] if ent and ent.get("format") in ("MLOD", "E3M") else []
     sys.stderr.write("%s save %s <- source %s: base %d LODs\n" % (time.strftime("%H:%M:%S"), path, source, len(base_lods)))
-    lods = []
-    for i, j in enumerate(lods_json):
-        base = None
-        for B in base_lods:
-            if abs(B.res - float(j["res"])) <= max(1e-6, abs(B.res) * 1e-6):
-                base = B
-                break
-        lods.append(mlod.Lod.from_json(j, keep_raw_from=base))
+    lods = page_lods(lods_json, base_lods)
+    # built before the backup, so a model that cannot be written leaves nothing behind
+    m = e3m_from_page(lods, meta, ent, path) if path.lower().endswith(".e3m") else None
     bak = None
     if backup and os.path.isfile(path):
         bak = path + time.strftime(".bak_%Y%m%d_%H%M%S")
         with open(path, "rb") as f, open(bak, "wb") as g:
             g.write(f.read())
-    n = mlod.write(path, lods)
+    res = {"ok": True, "backup": bak, "lods": len(lods)}
+    if m:
+        res["bytes"], res["report"] = e3m.write(path, m)
+        res["draft"], res["lost"] = m.draft, m.lost
+    else:
+        res["bytes"] = mlod.write(path, lods)
+        src = meta or {}
+        res["left"] = [k for k in ("states", "motions", "uses", "parts") if src.get(k)]
     with LOCK:
         STATE["models"].pop(path, None)
-    return {"ok": True, "bytes": n, "backup": bak, "lods": len(lods)}
+    return res
 
 
 # ---------------------------------------------------------------- html
@@ -436,7 +479,7 @@ def watch_stamp():
     except OSError:
         model = [0.0, 0, 0]
     return {"model": model,
-            "proxy": _tree_stamp(os.path.join(d, "proxy"), (".p3d",)),
+            "proxy": _tree_stamp(os.path.join(d, "proxy"), (".p3d", ".e3m")),
             "tex": _tree_stamp(os.path.join(d, "data"), (".paa", ".png", ".rvmat")),
             "cfg": _cfg_stamp_list(path)}
 
@@ -669,9 +712,10 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/proxy":
                 rel = q.get("rel")
                 raw = q.get("path", "")
-                if not raw.lower().endswith(".p3d"):
-                    raw += ".p3d"
-                path = resolve_path(raw, rel)
+                if raw.lower().endswith((".p3d", ".e3m")):
+                    path = resolve_path(raw, rel)
+                else:
+                    path = resolve_path(raw + ".e3m", rel) or resolve_path(raw + ".p3d", rel)
                 if not path:
                     return self._json({"ok": False, "error": "proxy not found", "path": raw}, 404)
                 return self._json(model_json(path, with_cfg=False))
@@ -749,7 +793,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _browse(self, d, ext=""):
         d = (d or "").strip().strip('"')
-        want = "." + ext.strip().lstrip(".").lower() if ext else ".p3d"
+        want = "." + ext.strip().lstrip(".").lower() if ext else (".p3d", ".e3m")
         if not d:
             roots = [P_DRIVE]
             for extra in (os.path.dirname(HERE), "C:\\repos"):
@@ -790,8 +834,11 @@ class Handler(BaseHTTPRequestHandler):
                     if not r:
                         return self._err("cannot resolve %s" % path)
                     path = r
-                res = save_model(path, j.get("lods", []), backup=bool(j.get("backup", True)), source=j.get("source"))
+                res = save_model(path, j.get("lods", []), backup=bool(j.get("backup", True)), source=j.get("source"),
+                                 meta=j.get("e3m"))
                 return self._json(res)
+            if p == "/api/e3m/check":
+                return self._json(check_page(j))
             if p == "/api/shot":
                 os.makedirs(SHOT_DIR, exist_ok=True)
                 data = j.get("png", "")

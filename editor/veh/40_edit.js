@@ -249,6 +249,11 @@ E.save=async function(path,noBackup){
   const lods=VEH.lods.map(L=>L.j);
   const r=await VEH.api.save(target,lods,!noBackup);
   VEH.dirty=false;
+  const other=/\.e3m$/i.test(target)!==(VEH.model.format==='E3M');
+  if(VEH.e3m)VEH.e3m.saved(r);
+  // another format has another set of fields: show the file as it was written
+  if(other){await VEH.open(target);if(VEH.e3m)VEH.e3m.saved(r);return r;}
+  if(VEH.model.format==='E3M')VEH.model.e3mDraft=!!r.draft;
   if(target!==VEH.path){VEH.path=target;VEH.name=target.split(/[\\/]/).pop();VEH.dir=target.replace(/[\\/][^\\/]*$/,'');VEH.model.path=target;VEH.model.name=VEH.name;}
   VEH.toast('Uloženo '+VEH.name+' ('+Math.round(r.bytes/1024)+' kB'+(r.backup?', záloha '+r.backup.split(/[\\/]/).pop():'')+')');
   VEH.status();VEH.ui&&VEH.ui.rebuild&&VEH.ui.rebuild();

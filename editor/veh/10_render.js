@@ -222,7 +222,7 @@ VEH.buildGeometry=function(L){
  for(const g of groups.values()){
   g.start=tri*3;
   for(const f of g.faces){
-   const nv=j.faceNV[f];if(nv<3||(L.hiddenFaces&&L.hiddenFaces.has(f))){L.faceTri[f]=-1;continue;}
+   const nv=j.faceNV[f];if(nv<3||(L.hiddenFaces&&L.hiddenFaces.has(f))||(L.stateHidden&&L.stateHidden.has(f))){L.faceTri[f]=-1;continue;}
    L.faceTri[f]=tri;
    const vi=[j.faceV[f*4],j.faceV[f*4+1],j.faceV[f*4+2],j.faceV[f*4+3]];
    const ni=[j.faceN[f*4],j.faceN[f*4+1],j.faceN[f*4+2],j.faceN[f*4+3]];

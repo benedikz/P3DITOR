@@ -60,6 +60,7 @@ A.build=function(){
   let s=A.srcMap[an.source];
   if(!s){s={key:an.source,name:an.sourceName,min:an.minValue,max:an.maxValue,anims:[],kind:kindOf(an.source),loop:false};A.srcMap[an.source]=s;A.sources.push(s);}
   s.min=Math.min(s.min,an.minValue);s.max=Math.max(s.max,an.maxValue);s.anims.push(an.name);
+  if(a.start!==undefined&&s.init===undefined)s.init=num(a.start);   // E3M carries the rest value itself
   if(an.sourceAddress==='loop')s.loop=true;}
  // AnimationSources from config: user sources without animations still count (initPhase)
  const cfgSrc=VEH.model.vehicle&&VEH.model.vehicle.cfg&&VEH.model.vehicle.cfg.AnimationSources;

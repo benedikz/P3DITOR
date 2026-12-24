@@ -321,6 +321,17 @@ class Lod:
                     L.taggs.append((tn, tp))
         for k, v in j.get("props", []):
             L.taggs.append(("#Property#", (str(k), str(v))))
+        if keep_raw_from is not None:
+            # the file's own order of TAGGs; whatever is new goes last
+            place, seen = {}, {}
+            for i, (tn, _) in enumerate(keep_raw_from.taggs):
+                place[tn, seen.setdefault(tn, 0)] = i
+                seen[tn] += 1
+            seen, keyed = {}, []
+            for t in L.taggs:
+                n_th = seen[t[0]] = seen.get(t[0], -1) + 1
+                keyed.append((place.get((t[0], n_th), len(place)), t))
+            L.taggs = [t for _, t in sorted(keyed, key=lambda x: x[0])]
         return L
 
 
