@@ -388,6 +388,10 @@ function bindMaterial(pr,g,L,alphaMul){
   if(smE&&smE.ok){gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,smE.tex);hasSm=1;}
   const mcP=stageTex(rv,'mc');const mcE=mcP&&!mcP.startsWith('#(')?VEH.texGet(mcP):null;
   if(mcE&&mcE.ok){gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,mcE.tex);hasMc=1;}}
+ // an E3M material names its own maps (PNG beside the model, green up as in glTF)
+ const em=!hasNo&&view.shade!=='flat'&&VEH.model&&VEH.model.e3m&&(VEH.model.e3m.materials||[]).find(x=>(x.texture||'')===(g.tex||'')&&(x.source||'')===(g.mat||''));
+ if(em&&em.maps&&em.maps.normal){const nE=VEH.texGet(em.maps.normal);
+  if(nE&&nE.ok){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,nE.tex);hasNo=1;}}
  gl.uniform1i(pr.u.uNo,1);gl.uniform1i(pr.u.hasNo,hasNo);gl.uniform1i(pr.u.uSm,2);gl.uniform1i(pr.u.hasSm,hasSm);gl.uniform1i(pr.u.uMc,3);gl.uniform1i(pr.u.hasMc,hasMc);
  const d=rv&&rv.data?rv.data:null;
  const v4=(a,def)=>{if(Array.isArray(a)&&a.length>=3)return [a[0],a[1],a[2],a.length>3?a[3]:1];return def;};
