@@ -149,6 +149,8 @@ def resolve_path(p, rel_dir=None):
     cands.append(os.path.join(P_DRIVE, q))
     if rel_dir:
         cands.append(os.path.join(rel_dir, q))
+    if os.sep != "\\":                       # game paths have backslashes, this system does not
+        cands = [c.replace("\\", os.sep) for c in cands]
     for c in cands:
         if os.path.exists(c):
             return os.path.abspath(c)
@@ -789,7 +791,7 @@ class Handler(BaseHTTPRequestHandler):
             # type from the extension: with no DayZ Tools to convert with, this
             # can be a JPEG preview shipped beside the .paa, not a PNG
             return self._file(png, None, cache=True)
-        return self._file(path, None, cache=True)
+        return self._file(path, None)            # a PNG beside a model is often drawn anew while it is open
 
     def _browse(self, d, ext=""):
         d = (d or "").strip().strip('"')

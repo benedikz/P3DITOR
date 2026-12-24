@@ -4,7 +4,7 @@
     m = e3m.from_lods(lods, name="pot", modelcfg=info)      a P3D and its model.cfg entry become E3M
     e3m.write("pot.e3m", m)            checks the model; one with errors is written with the DRAFT flag
     e3m.check(m)                       [{"level", "code", "where", "text"}]
-    py -m p3dlib.e3m convert in out | check file | dump file
+    py -m p3dlib.e3m convert in out | check file | dump file | dress body.e3m garment.e3m ... out.e3m
 
 E3M space is +X left, +Y up, +Z forward, right-handed, metres; P3D file space differs only in the sign of Z.
 """
@@ -48,6 +48,7 @@ class E3M:
         self.meta, self.lods, self.draft = meta, lods, draft
         self.extra = extra or []          # chunks this version does not know: (type, flags, bytes)
         self.geometry = None              # hash of the geometry the file was read with
+        self.cloth = None                 # streams of the light net a game moves as cloth, see _check_cloth
         self.exact = False                # lods came back through the P3D block, bit for bit
 
 
@@ -792,6 +793,259 @@ def _merge(meta, old, sockets, materials):
     meta["physics"] = phys
 
 
+# ---------------------------------------------------------------- clothes
+
+REACH = 0.024                     # metres of cloth that must lie around a point on all sides before the point counts as covered
+SIDES = 7                         # of eight sides so many must be covered; at the edge of a garment three are open
+ROOM = 0.045                      # cloth farther off the skin than this hides nothing
+SWINGS = 0.7                      # the strip along a free edge that hides nothing, in shares of how far the cloth may go
+SLANT = 0.7                       # by so much of its height loose cloth must reach farther, as one sees under its edge
+
+
+def _surface(st):
+    """points with a normal every few millimetres of a mesh"""
+    p, n, t = st["POSITION"].astype(float), st["NORMAL"].astype(float), st["INDEX"].reshape(-1, 3).astype(int)
+    out_p, out_n = [p[t].mean(1)], [n[t].mean(1)]
+    tri_p, tri_n = p[t], n[t]
+    for _ in range(6):            # large triangles in four until none is longer than a quarter of the reach
+        long = np.linalg.norm(tri_p - np.roll(tri_p, 1, 1), axis=2).max(1) > REACH / 4
+        if not long.any():
+            break
+        a, b = tri_p[long], tri_n[long]
+        ma, mb = (a + np.roll(a, -1, 1)) / 2, (b + np.roll(b, -1, 1)) / 2
+        four = lambda c, m: np.concatenate([np.stack([c[:, 0], m[:, 0], m[:, 2]], 1), np.stack([m[:, 0], c[:, 1], m[:, 1]], 1),  # noqa: E731
+                                            np.stack([m[:, 2], m[:, 1], c[:, 2]], 1), m])
+        tri_p, tri_n = four(a, ma), four(b, mb)
+        out_p.append(tri_p.mean(1))
+        out_n.append(tri_n.mean(1))
+    p, n = np.concatenate(out_p), np.concatenate(out_n)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    _, i = np.unique(np.column_stack([np.floor(p / (REACH / 6)), np.round(n)]).astype(int), axis=0, return_index=True)
+    return p[i], n[i]
+
+
+def covered(body, garments):
+    """which faces of a mesh (its streams) nobody can see under the clothes (their streams): around each corner cloth lies
+    outside on all sides. So a strip of skin stays under every edge, and a hand beside the trousers is not hidden by them"""
+    from scipy.spatial import cKDTree
+    weld = body["WELD"].astype(int)
+    pts, first = np.unique(weld, return_index=True)
+    P = body["POSITION"][first].astype(float)
+    N = np.zeros((weld.max() + 1, 3))
+    np.add.at(N, weld, body["NORMAL"].astype(float))
+    N = N[pts] / np.maximum(np.linalg.norm(N[pts], axis=1, keepdims=True), 1e-9)
+    parts = [_surface(g) for g in garments]
+    C, CN = np.concatenate([a for a, _ in parts]), np.concatenate([b for _, b in parts])
+    near = cKDTree(C)
+    hid = np.zeros(len(P), bool)
+    far = float(np.hypot(REACH + SLANT * ROOM, ROOM))
+    d, first = near.query(P, distance_upper_bound=ROOM)
+    may = np.nonzero(d < ROOM)[0]
+    # an edge looks up and a lining in: once more the way the cloth above them looks
+    for look in (N, CN[np.minimum(first, len(C) - 1)]):
+        axis = np.eye(3)[np.abs(look).argmin(1)]
+        U = np.cross(look, axis)
+        U /= np.maximum(np.linalg.norm(U, axis=1, keepdims=True), 1e-9)
+        W = np.cross(look, U)
+        left = may[~hid[may]]
+        for a in range(0, len(left), 4000):
+            i = left[a:a + 4000]
+            hits = near.query_ball_point(P[i], far, workers=4)
+            k = np.repeat(np.arange(len(i)), [len(h) for h in hits])
+            j = np.concatenate([np.asarray(h, int) for h in hits]) if len(k) else np.zeros(0, int)
+            d = C[j] - P[i][k]
+            up, u, w = (d * look[i][k]).sum(1), (d * U[i][k]).sum(1), (d * W[i][k]).sum(1)
+            flat = np.hypot(u, w)
+            same = (CN[j] * look[i][k]).sum(1) > 0.2
+            out = flat - SLANT * np.maximum(up, 0)
+            ok = same & (up > -REACH / 2) & (up < ROOM) & (out < REACH) & (out > REACH / 2)
+            side = np.floor((np.arctan2(w, u) / (2 * np.pi) + 1) * 8).astype(int) % 8
+            sides = np.zeros((len(i), 8), bool)
+            sides[k[ok], side[ok]] = True
+            above = np.zeros(len(i), bool)            # and something right above it, not only around
+            above[k[same & (up > (-0.002 if look is N else 0.0005)) & (flat < REACH / 2)]] = True
+            if look is not N:                         # what lies outside the cloth, such as a hand, does not count
+                outside = np.zeros(len(i), bool)
+                outside[k[same & (up < 0) & (flat < REACH / 4)]] = True
+                above &= ~outside
+            hid[i] = (sides.sum(1) >= SIDES) & above
+    whole = np.zeros(weld.max() + 1, bool)
+    whole[pts] = hid
+    v, mask = _polygons(body)
+    # what is left in a hollow, such as the fork of the legs, shut in by hidden skin and with cloth near everywhere, goes too
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    close = np.zeros(len(whole), bool)
+    close[pts[may]] = True
+    c = weld[np.where(mask, v, v[:, :1])]
+    a, b = c.ravel(), np.roll(c, 1, 1).ravel()
+    e = ~whole[a] & ~whole[b]
+    n, isle = connected_components(coo_matrix((np.ones(e.sum()), (a[e], b[e])), (len(whole),) * 2), False)
+    rim = np.zeros(n, bool)       # only what borders on hidden skin is shut in; a palm lying on the cloth is not
+    rim[isle[a[~whole[a] & whole[b]]]] = True
+    rim[isle[b[~whole[b] & whole[a]]]] = True
+    apart = rim & (np.bincount(isle, ~close, n) == 0)
+    whole |= apart[isle] & close
+    return (whole[weld[v]] | ~mask).all(1)
+
+
+UNDER = 0.0030                    # what is worn over something stays this far off it
+SPREAD = 0.024                    # and gives way as far around
+
+
+def over(points, normals, garments):
+    """how far points of clothes have to move so that they lie over other clothes (their streams), and how far each then is from
+    them. So a shirt is cut on the figure alone and only gives way to trousers while they are worn"""
+    from scipy.spatial import cKDTree
+    P, N = np.asarray(points, float), np.asarray(normals, float)
+    move, room = np.zeros_like(P), np.full(len(P), np.inf)
+    parts = [_surface(g) for g in garments]
+    if not parts or not len(P):
+        return move, room
+    C, CN = np.concatenate([a for a, _ in parts]), np.concatenate([b for _, b in parts])
+    tree = cKDTree(C)
+    look = np.nonzero(tree.query(P, distance_upper_bound=ROOM, workers=4)[0] < ROOM)[0]
+    if not len(look):
+        return move, room
+
+    def around(p, n):
+        """pairs of a point and a place on the clothes below: how high the point is over it, how much it counts, how alike they look"""
+        for a in range(0, len(p), 4000):
+            hits = tree.query_ball_point(p[a:a + 4000], ROOM, workers=4)
+            k = a + np.repeat(np.arange(len(hits)), [len(h) for h in hits])
+            if len(k):
+                j = np.concatenate([np.asarray(h, int) for h in hits if len(h)])
+                d = p[k] - C[j]
+                up = (d * n[k]).sum(1)
+                flat = np.linalg.norm(d - up[:, None] * n[k], axis=1)
+                yield k, up, np.clip(1 - (flat / SPREAD) ** 2, 0, None) ** 2 * (np.abs(up) < SPREAD), (CN[j] * n[k]).sum(1), flat
+
+    p, n = P[look], N[look]
+    alike, seen = np.zeros(len(look)), np.zeros(len(look))
+    for k, _, near, same, _ in around(p, n):
+        alike += np.bincount(k, near * same * np.abs(same), len(look))
+        seen += np.bincount(k, near, len(look))
+    outer = np.nonzero(alike > 0.3 * seen)[0]         # the turned-in side of a hem looks the other way, its edge down
+    if not len(outer):
+        return move, room
+    q, own = p[outer], n[outer]
+    # folds would send neighbours against each other: all go the way their surroundings look
+    d, j = cKDTree(q).query(q, min(48, len(q)), workers=4)
+    w = np.clip(1 - (d / SPREAD) ** 2, 0, None) * ((own[j] * own[:, None]).sum(2) > 0)
+    way = (own[j] * w[..., None]).sum(1)
+    way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9)
+    gone, top = np.zeros(len(q)), np.full(len(q), np.inf)
+    for _ in range(3):
+        need, top = np.zeros(len(q)), np.full(len(q), np.inf)
+        for k, up, near, same, flat in around(q + way * gone[:, None], way):
+            ok = (same > 0) & (near > 0)
+            np.maximum.at(need, k[ok], (UNDER - up[ok]) * near[ok])
+            ok &= flat < SPREAD / 4
+            np.minimum.at(top, k[ok], up[ok])
+        gone += need
+    # and goes with the cloth it is sewn to
+    d, j = cKDTree(q).query(p, workers=4)
+    d[outer], j[outer] = 0, np.arange(len(outer))
+    move[look] = way[j] * (gone[j] * np.clip(1 - (d / SPREAD) ** 2, 0, None) ** 2)[:, None]
+    room[look] = np.maximum(top[j] - UNDER, 0)
+    return move, room
+
+
+def held(st, cloth):
+    """a garment (its streams) without the strip along its free edges that swings: what flies up in a run hides nothing for good"""
+    if not cloth:
+        return st
+    from scipy.spatial import cKDTree
+    far = (np.asarray(cloth["LOOSE"], float)[cloth["ON"].astype(int)] * cloth["SHARE"]).sum(1)
+    t = st["INDEX"].reshape(-1, 3).astype(int)
+    e = np.sort(st["WELD"].astype(int)[np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])], axis=1)
+    e, n = np.unique(e, axis=0, return_counts=True)
+    rim = np.isin(st["WELD"], e[n == 1])
+    if not rim.any():
+        return st
+    P = st["POSITION"].astype(float)
+    swings = cKDTree(P[rim]).query(P)[0] < far * SWINGS
+    return {**st, "INDEX": t[~swings[t].any(1)].ravel()}
+
+
+def dress(body, garments):
+    """one model of a figure and what it wears, with the covered skin left out; the models themselves stay as they are"""
+    for g in garments:
+        if not g.meta.get("wear"):
+            raise ValueError("%s is no garment, its description has no wear" % g.meta["asset"]["name"])
+    _derive(body, body.meta["asset"]["name"])
+    vis = lambda m: next(i for i, L in enumerate(m.lods) if _role(L.res) == "visual" and not _set_of(L))  # noqa: E731
+    at = vis(body)
+    streams = lambda m, i: m.streams[sum(1 for L in m.lods[:i] if not _set_of(L))]  # noqa: E731
+    for g in garments:
+        _derive(g, g.meta["asset"]["name"])
+    height = lambda g: g.meta["wear"].get("layer", 0)  # noqa: E731
+    garments = sorted(garments, key=height)
+    for i, g in enumerate(garments):
+        under = [streams(x, vis(x)) for x in garments[:i] if height(x) < height(g)]
+        if under:
+            L = g.lods[vis(g)] = copy.deepcopy(g.lods[vis(g)])
+            st = streams(g, vis(g))
+            weld = st["WELD"].astype(int)
+            rest, n = np.zeros((L.npts, 3)), np.zeros((L.npts, 3))
+            rest[weld] = st["POSITION"]
+            np.add.at(n, weld, st["NORMAL"].astype(float))
+            n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+            L.points = (L.points + over(rest, n, under)[0] * FLIP).astype(np.float32)
+            _derive(g, g.meta["asset"]["name"])
+    pieces, hidden = [], 0
+    for m in [body, *garments]:
+        cloth = [held(streams(g, vis(g)), g.cloth) for g in garments if g.meta["wear"].get("hides", True) and (m is body or height(g) > height(m))]
+        L = m.lods[vis(m)]
+        gone = np.zeros(L.nfaces, bool)
+        if cloth:
+            # the streams order their faces by material, the LOD has its own
+            gone[m.praw[vis(m)]["order"].astype(int)] = covered(streams(m, vis(m)), cloth)
+        pieces.append((L, ~gone))
+        hidden += int(gone.sum())
+    L = body.lods[at]
+    out = Lod(L.res)
+    used = []
+    for M, k in pieces:
+        u = np.zeros(M.npts, bool)
+        u[M.face_pt[k][np.arange(4) < M.face_nv[k][:, None]]] = True
+        used.append(u)
+    base = np.concatenate([[0], np.cumsum([u.sum() for u in used])])
+    nbase = np.concatenate([[0], np.cumsum([len(M.normals) for M, _ in pieces])])
+    fbase = np.concatenate([[0], np.cumsum([k.sum() for _, k in pieces])])
+    pick = lambda f: np.concatenate([f(M, k, u) for (M, k), u in zip(pieces, used)])  # noqa: E731
+    out.points, out.pt_flags = pick(lambda M, k, u: M.points[u]), pick(lambda M, k, u: M.pt_flags[u])
+    out.normals = pick(lambda M, k, u: M.normals)
+    out.face_nv, out.face_uv, out.face_flags = pick(lambda M, k, u: M.face_nv[k]), pick(lambda M, k, u: M.face_uv[k]), pick(lambda M, k, u: M.face_flags[k])
+    pt, nr, tx, mt, sel = [], [], [], [], OrderedDict()
+    out.textures, out.materials = [], []
+    for i, ((M, k), u) in enumerate(zip(pieces, used)):
+        new = np.where(u, np.cumsum(u) - 1 + base[i], 0)
+        corner = np.arange(4) < M.face_nv[k][:, None]
+        pt.append(np.where(corner, new[M.face_pt[k]], 0))
+        nr.append(np.where(corner, M.face_nrm[k] + nbase[i], 0))
+        tx.append(M.face_tex[k] + len(out.textures))
+        mt.append(M.face_mat[k] + len(out.materials))
+        out.textures += list(M.textures)
+        out.materials += list(M.materials)
+        for name, s in M.taggs:
+            if isinstance(s, Selection):
+                if name not in sel:
+                    sel[name] = Selection.empty(name, base[-1], fbase[-1])
+                sel[name].pt[base[i]:base[i + 1]] = s.pt[u]
+                sel[name].face[fbase[i]:fbase[i + 1]] = s.face[k]
+    out.face_pt, out.face_nrm = np.concatenate(pt).astype(np.int32), np.concatenate(nr).astype(np.int32)
+    out.face_tex, out.face_mat = np.concatenate(tx).astype(np.int32), np.concatenate(mt).astype(np.int32)
+    out.taggs = list(sel.items())
+    meta = OrderedDict((k, copy.deepcopy(body.meta[k])) for k in ("asset", "bones", "motions", "states", "uses", "parts") if k in body.meta)
+    names = [m.meta["asset"]["name"] for m in [body, *garments]]
+    meta["asset"] = OrderedDict(name="_".join(names), generator="p3dlib.e3m dress", of=names)
+    meta["materials"] = [copy.deepcopy(x) for m in [body, *garments] for x in m.meta["materials"]]
+    m = from_lods([out] + [copy.deepcopy(x) for x in body.lods if _set_of(x)], meta["asset"]["name"], meta=meta)
+    m.hidden = hidden
+    return m
+
+
 # ---------------------------------------------------------------- file
 
 def _json_bytes(o):
@@ -821,6 +1075,8 @@ def to_bytes(m, p3d_block=True, report=None):
         mesh["chunk"] = i + 1
     stamp = _stamp(meta, [zlib.crc32(b) for b in blocks])
     chunks = [(b"META", C_REQUIRED, 0, _json_bytes(meta))] + [(b"MESH", C_REQUIRED, 0, b) for b in blocks]
+    if m.cloth is not None and m.geometry in (None, stamp):
+        chunks.append((b"CLTH", C_GEOMETRY, 0, pack_streams(m.cloth)))
     if p3d_block and m.lods:
         st = OrderedDict(json=np.frombuffer(_json_bytes({"stamp": stamp, "lods": m.p3d}), np.uint8))
         for i, raw in enumerate(m.praw):
@@ -891,7 +1147,7 @@ def parse(data):
     if not found or found[0][0] != b"META":
         raise ValueError("META must be the first chunk")
     meta = json.loads(found[0][2].decode("utf-8"), object_pairs_hook=OrderedDict)
-    known, extra, p3dc = {b"META", b"MESH", b"P3DC"}, [], None
+    known, extra, p3dc, cloth = {b"META", b"MESH", b"P3DC", b"CLTH"}, [], None, None
     for ty, fl, raw in found:
         if ty not in known:
             if fl & C_REQUIRED:
@@ -899,6 +1155,8 @@ def parse(data):
             extra.append((ty, fl, raw))
         elif ty == b"P3DC":
             p3dc = raw
+        elif ty == b"CLTH":
+            cloth = unpack_streams(raw)
     blocks = []
     for mesh in meta["meshes"]:
         c = mesh["chunk"]
@@ -907,6 +1165,7 @@ def parse(data):
         blocks.append(found[c][2])
     streams = [unpack_streams(b) for b in blocks]
     m = E3M(meta, [], draft, extra)
+    m.cloth = cloth
     m.geometry = _stamp(meta, [zlib.crc32(b) for b in blocks])
     if p3dc is not None:
         st = unpack_streams(p3dc)
@@ -1019,9 +1278,42 @@ def check(m):
             if u.get(k) and u[k].lower() not in known:
                 say("error", "use-target", w, "odkazuje na „%s“, které v modelu není" % u[k])
     _check_heat(meta, parts, points, say)
+    if meta.get("wear") is not None:
+        w = meta["wear"]
+        if not (isinstance(w, dict) and isinstance(w.get("slot"), str) and w["slot"]):
+            say("error", "wear-slot", "wear", "oblečení nemá místo na těle (slot)")
+        if not any("JOINTS" in st for st in m.streams):
+            say("error", "wear-bones", "wear", "oblečení nevisí na kostře")
+    _check_cloth(m, say)
     if any(x["role"] == "collision" for x in meta["meshes"]) and not meta["physics"].get("mass"):
         say("warning", "no-mass", "collision", "model nemá hmotnost, ve hře by neměl fyziku")
     return out
+
+
+CLOTH = {"AT": 3, "JOINTS": 4, "WEIGHTS": 4, "LOOSE": 1, "ROOM": 1, "TRI": 3, "THREAD": 2, "LONG": 1, "KIND": 1, "ON": 3, "SHARE": 3}
+
+
+def _check_cloth(m, say):
+    c = m.cloth
+    if m.meta.get("cloth") is None and c is None:
+        return
+    if c is None or m.meta.get("cloth") is None:
+        return say("error", "cloth-data", "cloth", "látka nemá síť pro simulaci, nebo ji nic nepopisuje")
+    if any(k not in c or (c[k].shape[1] if c[k].ndim > 1 else 1) != n for k, n in CLOTH.items()):
+        return say("error", "cloth-data", "cloth", "síti látky chybí proud")
+    n, seen = len(c["AT"]), next((len(st["POSITION"]) for x, st in zip(m.meta["meshes"], m.streams) if x["role"] == "visual"), 0)
+    if any(len(c[k]) != n for k in ("JOINTS", "WEIGHTS", "LOOSE", "ROOM")) or len(c["THREAD"]) != len(c["LONG"]) or len(c["LONG"]) != len(c["KIND"]):
+        say("error", "cloth-data", "cloth", "proudy sítě látky mají různou délku")
+    if len(c["ON"]) != seen or len(c["SHARE"]) != seen:
+        say("error", "cloth-stale", "cloth", "síť látky patří k jiné podobě modelu")
+    if any(len(c[k]) and c[k].max() >= n for k in ("TRI", "THREAD", "ON")):
+        say("error", "cloth-data", "cloth", "síť látky ukazuje na bod, který nemá")
+    if not all(np.isfinite(c[k]).all() for k in ("AT", "LOOSE", "ROOM", "LONG", "SHARE")) or (c["LONG"] <= 0).any() or (c["LOOSE"] < 0).any() or (c["ROOM"] < 0).any():
+        say("error", "cloth-number", "cloth", "neplatná čísla v síti látky")
+    if (c["WEIGHTS"].astype(int).sum(1) != 255).any():
+        say("error", "cloth-weights", "cloth", "váhy bodu sítě nedávají 255")
+    if not (c["LOOSE"] == 0).any():
+        say("warning", "cloth-loose", "cloth", "látku nic nedrží na těle")
 
 
 def _check_mesh(L, x, st, say):
@@ -1271,6 +1563,11 @@ def print_report(found, limit=40):
 
 
 def main(argv):
+    if len(argv) > 3 and argv[0] == "dress":
+        m = dress(read(argv[1]), [read(p) for p in argv[2:-1]])
+        n, found = write(argv[-1], m)
+        print(argv[-1], n, "bajtů, skrytých ploch:", m.hidden)
+        return 1 if print_report(found) else 0
     if len(argv) < 2 or argv[0] not in ("convert", "check", "dump", "maps") or (argv[0] == "convert" and len(argv) < 3):
         print(__doc__)
         return 2
