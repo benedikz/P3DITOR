@@ -1451,7 +1451,7 @@ def _check_motions(meta, bones, say):
         if m.get("axisIn") == "mesh" or m.get("type") == "hide":
             continue
         for k, need in (("line", 2), ("from", 1), ("to", 1), ("at", 1)):
-            if a.get(k) and pts.get(a[k].lower(), 0) < need:
+            if isinstance(a.get(k), str) and pts.get(a[k].lower(), 0) < need:
                 say("error", "motion-axis", w, "osa „%s“ nemá %s" % (a[k], "dva body" if need == 2 else "bod"))
         if m.get("type") in ("rotate", "slide") and not a:
             say("error", "motion-axis", w, "nemá osu")

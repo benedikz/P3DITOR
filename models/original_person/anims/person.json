@@ -1,0 +1,1882 @@
+{
+ "clips": {
+  "stand": "stand.e3a",
+  "low": "low.e3a",
+  "jump": "jump.e3a",
+  "air": "air.e3a",
+  "land": "land.e3a",
+  "tread": "tread.e3a",
+  "swim": "swim.e3a",
+  "sit": "sit.e3a",
+  "drive": "drive.e3a",
+  "hold_one": "hold_one.e3a",
+  "hold_two": "hold_two.e3a",
+  "ready": "ready.e3a",
+  "aim_one_down": "aim_one_down.e3a",
+  "aim_one_lower": "aim_one_lower.e3a",
+  "aim_one_level": "aim_one_level.e3a",
+  "aim_one_higher": "aim_one_higher.e3a",
+  "aim_one_up": "aim_one_up.e3a",
+  "aim_two_down": "aim_two_down.e3a",
+  "aim_two_lower": "aim_two_lower.e3a",
+  "aim_two_level": "aim_two_level.e3a",
+  "aim_two_higher": "aim_two_higher.e3a",
+  "aim_two_up": "aim_two_up.e3a",
+  "bow": "bow.e3a",
+  "level": "level.e3a",
+  "arch": "arch.e3a",
+  "twist_left": "twist_left.e3a",
+  "twist_right": "twist_right.e3a",
+  "creep": "creep.e3a",
+  "walk": "walk.e3a",
+  "jog": "jog.e3a",
+  "run": "run.e3a",
+  "creep_back": "creep_back.e3a",
+  "walk_back": "walk_back.e3a",
+  "jog_back": "jog_back.e3a",
+  "side_left": "side_left.e3a",
+  "side_right": "side_right.e3a",
+  "jog_left": "jog_left.e3a",
+  "jog_right": "jog_right.e3a",
+  "low_ahead": "low_ahead.e3a",
+  "low_back": "low_back.e3a",
+  "low_left": "low_left.e3a",
+  "low_right": "low_right.e3a"
+ },
+ "values": {
+  "speed": 0,
+  "way": 0,
+  "does": 0,
+  "falls": 0,
+  "turns": 0,
+  "pitch": 0,
+  "holds_one": 0,
+  "holds_two": 0,
+  "ready": 0,
+  "aims_one": 0,
+  "aims_two": 0
+ },
+ "layers": [
+  {
+   "start": "stand",
+   "states": {
+    "stand": {
+     "clip": "stand"
+    },
+    "ahead": {
+     "by": "speed",
+     "mix": [
+      [
+       0.6,
+       "creep"
+      ],
+      [
+       1.5,
+       "walk"
+      ],
+      [
+       3.4,
+       "jog"
+      ],
+      [
+       5.8,
+       "run"
+      ]
+     ]
+    },
+    "back": {
+     "by": "speed",
+     "mix": [
+      [
+       0.6,
+       "creep_back"
+      ],
+      [
+       1.5,
+       "walk_back"
+      ],
+      [
+       2.6,
+       "jog_back"
+      ]
+     ]
+    },
+    "left": {
+     "by": "speed",
+     "mix": [
+      [
+       1.4,
+       "side_left"
+      ],
+      [
+       2.9,
+       "jog_left"
+      ]
+     ]
+    },
+    "right": {
+     "by": "speed",
+     "mix": [
+      [
+       1.4,
+       "side_right"
+      ],
+      [
+       2.9,
+       "jog_right"
+      ]
+     ]
+    },
+    "low": {
+     "clip": "low"
+    },
+    "low_ahead": {
+     "clip": "low_ahead",
+     "pace": "speed",
+     "goes": 1.3
+    },
+    "low_back": {
+     "clip": "low_back",
+     "pace": "speed",
+     "goes": 0.85
+    },
+    "low_left": {
+     "clip": "low_left",
+     "pace": "speed",
+     "goes": 1.1
+    },
+    "low_right": {
+     "clip": "low_right",
+     "pace": "speed",
+     "goes": 1.1
+    },
+    "jump": {
+     "clip": "jump"
+    },
+    "air": {
+     "clip": "air"
+    },
+    "land": {
+     "clip": "land"
+    },
+    "tread": {
+     "clip": "tread"
+    },
+    "swim": {
+     "clip": "swim"
+    },
+    "sit": {
+     "clip": "sit"
+    },
+    "drive": {
+     "clip": "drive"
+    }
+   },
+   "go": [
+    {
+     "from": "ahead",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.25
+    },
+    {
+     "from": "back",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.25
+    },
+    {
+     "from": "left",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.25
+    },
+    {
+     "from": "right",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.25
+    },
+    {
+     "from": "low",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.3
+    },
+    {
+     "from": "low_ahead",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.3
+    },
+    {
+     "from": "low_back",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.3
+    },
+    {
+     "from": "low_left",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.3
+    },
+    {
+     "from": "low_right",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.3
+    },
+    {
+     "from": "tread",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.4
+    },
+    {
+     "from": "swim",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.4
+    },
+    {
+     "from": "sit",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.4
+    },
+    {
+     "from": "drive",
+     "to": "stand",
+     "when": "does == 0 && way == 0",
+     "time": 0.4
+    },
+    {
+     "from": "land",
+     "to": "stand",
+     "when": "does == 0 && way == 0 && done",
+     "time": 0.2
+    },
+    {
+     "from": "stand",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.2
+    },
+    {
+     "from": "back",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.2
+    },
+    {
+     "from": "left",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.2
+    },
+    {
+     "from": "right",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.2
+    },
+    {
+     "from": "low",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.3
+    },
+    {
+     "from": "low_ahead",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.3
+    },
+    {
+     "from": "low_back",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.3
+    },
+    {
+     "from": "low_left",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.3
+    },
+    {
+     "from": "low_right",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.3
+    },
+    {
+     "from": "jump",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.15
+    },
+    {
+     "from": "air",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.15
+    },
+    {
+     "from": "tread",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.4
+    },
+    {
+     "from": "swim",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.4
+    },
+    {
+     "from": "sit",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.4
+    },
+    {
+     "from": "drive",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.4
+    },
+    {
+     "from": "land",
+     "to": "ahead",
+     "when": "does == 0 && way == 1",
+     "time": 0.2
+    },
+    {
+     "from": "stand",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.2
+    },
+    {
+     "from": "ahead",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.2
+    },
+    {
+     "from": "left",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.2
+    },
+    {
+     "from": "right",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.2
+    },
+    {
+     "from": "low",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.3
+    },
+    {
+     "from": "low_ahead",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.3
+    },
+    {
+     "from": "low_back",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.3
+    },
+    {
+     "from": "low_left",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.3
+    },
+    {
+     "from": "low_right",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.3
+    },
+    {
+     "from": "jump",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.15
+    },
+    {
+     "from": "air",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.15
+    },
+    {
+     "from": "tread",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.4
+    },
+    {
+     "from": "swim",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.4
+    },
+    {
+     "from": "sit",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.4
+    },
+    {
+     "from": "drive",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.4
+    },
+    {
+     "from": "land",
+     "to": "back",
+     "when": "does == 0 && way == 2",
+     "time": 0.2
+    },
+    {
+     "from": "stand",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.2
+    },
+    {
+     "from": "ahead",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.2
+    },
+    {
+     "from": "back",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.2
+    },
+    {
+     "from": "right",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.2
+    },
+    {
+     "from": "low",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.3
+    },
+    {
+     "from": "low_ahead",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.3
+    },
+    {
+     "from": "low_back",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.3
+    },
+    {
+     "from": "low_left",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.3
+    },
+    {
+     "from": "low_right",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.3
+    },
+    {
+     "from": "jump",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.15
+    },
+    {
+     "from": "air",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.15
+    },
+    {
+     "from": "tread",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.4
+    },
+    {
+     "from": "swim",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.4
+    },
+    {
+     "from": "sit",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.4
+    },
+    {
+     "from": "drive",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.4
+    },
+    {
+     "from": "land",
+     "to": "left",
+     "when": "does == 0 && way == 3",
+     "time": 0.2
+    },
+    {
+     "from": "stand",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.2
+    },
+    {
+     "from": "ahead",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.2
+    },
+    {
+     "from": "back",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.2
+    },
+    {
+     "from": "left",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.2
+    },
+    {
+     "from": "low",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.3
+    },
+    {
+     "from": "low_ahead",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.3
+    },
+    {
+     "from": "low_back",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.3
+    },
+    {
+     "from": "low_left",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.3
+    },
+    {
+     "from": "low_right",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.3
+    },
+    {
+     "from": "jump",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.15
+    },
+    {
+     "from": "air",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.15
+    },
+    {
+     "from": "tread",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.4
+    },
+    {
+     "from": "swim",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.4
+    },
+    {
+     "from": "sit",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.4
+    },
+    {
+     "from": "drive",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.4
+    },
+    {
+     "from": "land",
+     "to": "right",
+     "when": "does == 0 && way == 4",
+     "time": 0.2
+    },
+    {
+     "from": "low_ahead",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.25
+    },
+    {
+     "from": "low_back",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.25
+    },
+    {
+     "from": "low_left",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.25
+    },
+    {
+     "from": "low_right",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.25
+    },
+    {
+     "from": "stand",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.3
+    },
+    {
+     "from": "ahead",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.3
+    },
+    {
+     "from": "back",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.3
+    },
+    {
+     "from": "left",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.3
+    },
+    {
+     "from": "right",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.3
+    },
+    {
+     "from": "jump",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.15
+    },
+    {
+     "from": "air",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.15
+    },
+    {
+     "from": "tread",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.4
+    },
+    {
+     "from": "swim",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.4
+    },
+    {
+     "from": "sit",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.4
+    },
+    {
+     "from": "drive",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.4
+    },
+    {
+     "from": "land",
+     "to": "low",
+     "when": "does == 1 && way == 0",
+     "time": 0.2
+    },
+    {
+     "from": "low",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.2
+    },
+    {
+     "from": "low_back",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.2
+    },
+    {
+     "from": "low_left",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.2
+    },
+    {
+     "from": "low_right",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.2
+    },
+    {
+     "from": "stand",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.3
+    },
+    {
+     "from": "ahead",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.3
+    },
+    {
+     "from": "back",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.3
+    },
+    {
+     "from": "left",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.3
+    },
+    {
+     "from": "right",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.3
+    },
+    {
+     "from": "jump",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.15
+    },
+    {
+     "from": "air",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.15
+    },
+    {
+     "from": "tread",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.4
+    },
+    {
+     "from": "swim",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.4
+    },
+    {
+     "from": "sit",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.4
+    },
+    {
+     "from": "drive",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.4
+    },
+    {
+     "from": "land",
+     "to": "low_ahead",
+     "when": "does == 1 && way == 1",
+     "time": 0.2
+    },
+    {
+     "from": "low",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.2
+    },
+    {
+     "from": "low_ahead",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.2
+    },
+    {
+     "from": "low_left",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.2
+    },
+    {
+     "from": "low_right",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.2
+    },
+    {
+     "from": "stand",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.3
+    },
+    {
+     "from": "ahead",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.3
+    },
+    {
+     "from": "back",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.3
+    },
+    {
+     "from": "left",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.3
+    },
+    {
+     "from": "right",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.3
+    },
+    {
+     "from": "jump",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.15
+    },
+    {
+     "from": "air",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.15
+    },
+    {
+     "from": "tread",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.4
+    },
+    {
+     "from": "swim",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.4
+    },
+    {
+     "from": "sit",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.4
+    },
+    {
+     "from": "drive",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.4
+    },
+    {
+     "from": "land",
+     "to": "low_back",
+     "when": "does == 1 && way == 2",
+     "time": 0.2
+    },
+    {
+     "from": "low",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.2
+    },
+    {
+     "from": "low_ahead",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.2
+    },
+    {
+     "from": "low_back",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.2
+    },
+    {
+     "from": "low_right",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.2
+    },
+    {
+     "from": "stand",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.3
+    },
+    {
+     "from": "ahead",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.3
+    },
+    {
+     "from": "back",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.3
+    },
+    {
+     "from": "left",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.3
+    },
+    {
+     "from": "right",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.3
+    },
+    {
+     "from": "jump",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.15
+    },
+    {
+     "from": "air",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.15
+    },
+    {
+     "from": "tread",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.4
+    },
+    {
+     "from": "swim",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.4
+    },
+    {
+     "from": "sit",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.4
+    },
+    {
+     "from": "drive",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.4
+    },
+    {
+     "from": "land",
+     "to": "low_left",
+     "when": "does == 1 && way == 3",
+     "time": 0.2
+    },
+    {
+     "from": "low",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.2
+    },
+    {
+     "from": "low_ahead",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.2
+    },
+    {
+     "from": "low_back",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.2
+    },
+    {
+     "from": "low_left",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.2
+    },
+    {
+     "from": "stand",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.3
+    },
+    {
+     "from": "ahead",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.3
+    },
+    {
+     "from": "back",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.3
+    },
+    {
+     "from": "left",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.3
+    },
+    {
+     "from": "right",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.3
+    },
+    {
+     "from": "jump",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.15
+    },
+    {
+     "from": "air",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.15
+    },
+    {
+     "from": "tread",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.4
+    },
+    {
+     "from": "swim",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.4
+    },
+    {
+     "from": "sit",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.4
+    },
+    {
+     "from": "drive",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.4
+    },
+    {
+     "from": "land",
+     "to": "low_right",
+     "when": "does == 1 && way == 4",
+     "time": 0.2
+    },
+    {
+     "from": "jump",
+     "to": "land",
+     "when": "does == 0 && way == 0",
+     "time": 0.06
+    },
+    {
+     "from": "air",
+     "to": "land",
+     "when": "does == 0 && way == 0",
+     "time": 0.06
+    },
+    {
+     "from": "stand",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "stand",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "ahead",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "ahead",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "back",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "back",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "left",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "left",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "right",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "right",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "low",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "low",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "low_ahead",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "low_ahead",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "low_back",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "low_back",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "low_left",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "low_left",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "low_right",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "low_right",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "land",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "land",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "tread",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "tread",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "swim",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "swim",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "sit",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "sit",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "drive",
+     "to": "jump",
+     "when": "does == 2 && falls < 0",
+     "time": 0.1
+    },
+    {
+     "from": "drive",
+     "to": "air",
+     "when": "does == 2 && falls > -0.01",
+     "time": 0.25
+    },
+    {
+     "from": "jump",
+     "to": "air",
+     "when": "done",
+     "time": 0.15
+    },
+    {
+     "from": "stand",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "stand",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "stand",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "stand",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "ahead",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "ahead",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "ahead",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "ahead",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "back",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "back",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "back",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "back",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "left",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "left",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "left",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "left",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "right",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "right",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "right",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "right",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "low",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "low",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "low",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "low",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "low_ahead",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "low_ahead",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "low_ahead",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "low_ahead",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "low_back",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "low_back",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "low_back",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "low_back",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "low_left",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "low_left",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "low_left",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "low_left",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "low_right",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "low_right",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "low_right",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "low_right",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "jump",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "jump",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "jump",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "jump",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "air",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "air",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "air",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "air",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "land",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "land",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "land",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "land",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "tread",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "tread",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "tread",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "swim",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "swim",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    },
+    {
+     "from": "swim",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "sit",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "sit",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "sit",
+     "to": "drive",
+     "when": "does == 5",
+     "time": 0.35
+    },
+    {
+     "from": "drive",
+     "to": "tread",
+     "when": "does == 3 && way == 0",
+     "time": 0.5
+    },
+    {
+     "from": "drive",
+     "to": "swim",
+     "when": "does == 3 && way != 0",
+     "time": 0.5
+    },
+    {
+     "from": "drive",
+     "to": "sit",
+     "when": "does == 4",
+     "time": 0.35
+    }
+   ]
+  },
+  {
+   "bones": [
+    "collar_r"
+   ],
+   "weight": "holds_one",
+   "start": "hold_one",
+   "states": {
+    "hold_one": {
+     "clip": "hold_one"
+    }
+   },
+   "go": []
+  },
+  {
+   "bones": [
+    "collar_l",
+    "collar_r"
+   ],
+   "weight": "holds_two",
+   "start": "hold_two",
+   "states": {
+    "hold_two": {
+     "clip": "hold_two"
+    }
+   },
+   "go": []
+  },
+  {
+   "bones": [
+    "collar_l",
+    "collar_r"
+   ],
+   "weight": "ready",
+   "start": "ready",
+   "states": {
+    "ready": {
+     "clip": "ready"
+    }
+   },
+   "go": []
+  },
+  {
+   "bones": [
+    "collar_l",
+    "collar_r"
+   ],
+   "weight": "aims_one",
+   "start": "aim_one",
+   "states": {
+    "aim_one": {
+     "by": "pitch",
+     "mix": [
+      [
+       -1,
+       "aim_one_down"
+      ],
+      [
+       -0.5,
+       "aim_one_lower"
+      ],
+      [
+       0,
+       "aim_one_level"
+      ],
+      [
+       0.5,
+       "aim_one_higher"
+      ],
+      [
+       1,
+       "aim_one_up"
+      ]
+     ]
+    }
+   },
+   "go": []
+  },
+  {
+   "bones": [
+    "collar_l",
+    "collar_r"
+   ],
+   "weight": "aims_two",
+   "start": "aim_two",
+   "states": {
+    "aim_two": {
+     "by": "pitch",
+     "mix": [
+      [
+       -1,
+       "aim_two_down"
+      ],
+      [
+       -0.5,
+       "aim_two_lower"
+      ],
+      [
+       0,
+       "aim_two_level"
+      ],
+      [
+       0.5,
+       "aim_two_higher"
+      ],
+      [
+       1,
+       "aim_two_up"
+      ]
+     ]
+    }
+   },
+   "go": []
+  },
+  {
+   "adds": true,
+   "start": "turn",
+   "states": {
+    "turn": {
+     "by": "turns",
+     "mix": [
+      [
+       -1,
+       "twist_right"
+      ],
+      [
+       0,
+       "level"
+      ],
+      [
+       1,
+       "twist_left"
+      ]
+     ]
+    }
+   },
+   "go": []
+  },
+  {
+   "adds": true,
+   "start": "look",
+   "states": {
+    "look": {
+     "by": "pitch",
+     "mix": [
+      [
+       -1,
+       "bow"
+      ],
+      [
+       0,
+       "level"
+      ],
+      [
+       1,
+       "arch"
+      ]
+     ]
+    }
+   },
+   "go": []
+  }
+ ],
+ "feet": [
+  [
+   "thigh_l",
+   "shin_l",
+   "foot_l"
+  ],
+  [
+   "thigh_r",
+   "shin_r",
+   "foot_r"
+  ]
+ ]
+}
