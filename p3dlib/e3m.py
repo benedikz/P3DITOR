@@ -771,6 +771,12 @@ def _merge(meta, old, sockets, materials):
             if f not in ("bone", "meshes"):
                 s.setdefault(f, v)
         meta["sockets"].append(s)
+    # A socket without a model was written by hand: no triangle stands for it, so it stays as it is.
+    there = {x["name"] for x in meta["meshes"]}
+    for k, s in was.items():
+        if not k[0] and k not in sockets:
+            s["meshes"] = [x for x in s.get("meshes", []) if x in there]
+            meta["sockets"].append(s)
     for key, ident in (("colliders", ("mesh", "name")), ("points", ("set", "name"))):
         was = {tuple(x.get(i) for i in ident): x for x in old.get(key) or []}
         for x in meta[key]:
@@ -1261,10 +1267,11 @@ def check(m):
     _check_motions(meta, bones, say)
     states = _check_states(m, meshes, seen, say)
     points = {p["name"].lower() for p in meta["points"]}
+    places = {s["name"].lower() for s in meta["sockets"]}
     for s in meta["sockets"]:
         for r in s.get("requires") or []:
-            if r.lower() not in states and r.lower() not in parts:
-                say("error", "socket-requires", s["name"], "vyžaduje „%s“, takový stav ani část není" % r)
+            if r.lower() not in states and r.lower() not in parts and (r.lower() not in places or r.lower() == s["name"].lower()):
+                say("error", "socket-requires", s["name"], "vyžaduje „%s“, takový stav, část ani jiný slot není" % r)
         if s.get("capacity") is not None and not (isinstance(s["capacity"], int) and s["capacity"] > 0):
             say("error", "socket-capacity", s["name"], "kapacita musí být celé kladné číslo")
     for n in meta["parts"]:
