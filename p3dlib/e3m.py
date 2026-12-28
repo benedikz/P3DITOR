@@ -274,6 +274,10 @@ def _encode_mesh(L, materials, bones):
     cat = lambda a, t: (np.concatenate(a) if a else np.zeros(0)).astype(t)  # noqa: E731
     st["PART"] = np.asarray(rng, np.uint32).reshape(-1, 4)
     st["PARTPOINT"], st["PARTWEIGHT"], st["PARTFACE"] = cat(pp, np.uint32), cat(pw, np.uint8), cat(pf, np.uint32)
+    sway = getattr(L, "sway", None)
+    if sway is not None and len(sway) == npts:
+        # how each point goes with the wind, see SWAY in the format
+        st["SWAY"] = np.asarray(sway, np.uint8)[keep_pt][weld]
     skin = _skin(names, st, bones, len(keep_pt))
     if skin:
         st["JOINTS"], st["WEIGHTS"] = skin[0][weld], skin[1][weld]
@@ -370,6 +374,9 @@ def _decode_mesh(st, mesh, meta, p3d=None, raw=None):
     L.face_pt, L.face_nrm = np.zeros((nf, 4), np.int32), np.zeros((nf, 4), np.int32)
     L.face_uv = np.zeros((nf, 4, 2), np.float32)
     L.face_flags = raw["ffl"].copy() if "ffl" in raw else np.zeros(nf, np.uint32)
+    if "SWAY" in st:
+        L.sway = np.zeros((npts, 4), np.uint8)
+        L.sway[pid[weld]] = st["SWAY"]
     L.face_nv[order] = st["FACE"]
     L.face_pt[order] = np.where(mask, pid[weld[v]] if npts else 0, 0)
     L.face_uv[order] = np.where(mask[:, :, None], st["UV0"][v], 0) if n else L.face_uv[order]
