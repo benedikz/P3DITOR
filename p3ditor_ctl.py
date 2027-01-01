@@ -14,6 +14,8 @@
     py p3ditor_ctl.py select none
     py p3ditor_ctl.py anim  <source> <value>       set an animation source (e.g. DoorsDriver 1)
     py p3ditor_ctl.py anim  reset
+    py p3ditor_ctl.py move  [<motion> [speed|at=0.4]] motions of a skinned model: list, play, or stand still at a part
+    py p3ditor_ctl.py move  stop | bones | nobones
     py p3ditor_ctl.py mem   set <name> x y z       move/create a memory point (engine coords)
     py p3ditor_ctl.py mem   del <name>
     py p3ditor_ctl.py proxy list | set <sel> pos=x,y,z [rot=rx,ry,rz deg] | del <sel>
@@ -159,6 +161,17 @@ def main(argv):
             res = call("anim.reset", {})
         else:
             res = call("anim.set", {"source": rest[0], "value": float(rest[1])})
+    elif cmd == "move":
+        if not rest:
+            res = call("motion.list", {})
+        elif rest[0] == "stop":
+            res = call("motion.stop", {})
+        elif rest[0] in ("bones", "nobones"):
+            res = call("motion.bones", {"on": rest[0] == "bones"})
+        elif len(rest) > 1 and rest[1].startswith("at="):
+            res = call("motion.seek", {"name": rest[0], "at": float(rest[1][3:])})
+        else:
+            res = call("motion.play", {"name": rest[0], "speed": float(rest[1]) if len(rest) > 1 else 1})
     elif cmd == "mem":
         if rest[0] == "set":
             res = call("mem.set", {"name": rest[1], "pos": [float(rest[2]), float(rest[3]), float(rest[4])]})

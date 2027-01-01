@@ -584,6 +584,7 @@ VEH._renderBody=function(w,h,vm,mvp,shot){
  for(const m of VEH.marks){const p=VEH.engToDisp(m.pos);const s=0.15;
   line([p[0]-s,p[1],p[2]],[p[0]+s,p[1],p[2]],[1,0.3,0.9,1]);line([p[0],p[1]-s,p[2]],[p[0],p[1]+s,p[2]],[1,0.3,0.9,1]);line([p[0],p[1],p[2]-s],[p[0],p[1],p[2]+s],[1,0.3,0.9,1]);
   const sp=VEH.project(p,mvp);if(sp)labels.push({p:sp,text:m.text||'',col:'#ff66dd',small:false});}
+ if(VEH.drawExtra)VEH.drawExtra(line,point);
  flushLines(mvp,true);flushPoints(mvp,11,true);
  // gizmo
  if(VEH.drawGizmo)VEH.drawGizmo(mvp,line,point,flushLines,flushPoints);

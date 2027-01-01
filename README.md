@@ -49,6 +49,8 @@ a dveří, animace v model.cfg, `SimulationModule` v configu) a ukáže:
   (`DoorsDriver`, `wheel*`, `damper*`, `turn*`, `steeringwheel`…), tlačítka
   Otevřít/Zavřít dveře, Točit koly; rotation/rotationX|Y|Z/translation*/direct/
   hide, hierarchie kostí, vážené selekce; proxy (dveře, kola) se hýbou s kostí.
+  - E3M s kostrou: pohyby `.e3a` ze složky `anims` vedle modelu se tu přehrají, zastaví i posunou po snímcích, zpomalí na polovinu
+    nebo čtvrtinu a dá se k nim ukázat kostra; zem pod chůzí ubíhá tak rychle, jak zvíře jde
 - **E3M** — kontrola modelu, stavy, pravidla slotů a význam částí (viz níže)
 - **Uložení** — `Uložit` přepíše .p3d (záloha `*.bak_YYYYmmdd_HHMMSS`), `Uložit
   jako` kamkoliv. Nezměněný model se uloží **bajt po bajtu shodně** (hodnoty
@@ -93,6 +95,7 @@ py p3ditor_ctl.py cam fit [selekce] | cam yaw=.. pitch=.. dist=.. target=x,y,z |
 py p3ditor_ctl.py lod geometry | show 1,geometry --only | hide memory
 py p3ditor_ctl.py select dmgZone_front glass | select none
 py p3ditor_ctl.py anim DoorsDriver 1 | anim reset | raw anim.doors '{"open":true}'
+py p3ditor_ctl.py move [pohyb [rychlost|at=0.4]] | move stop | move bones | move nobones   # pohyby modelu s kostrou
 py p3ditor_ctl.py mem set refill 1.2 0.9 -0.6 | mem del jmeno
 py p3ditor_ctl.py proxy list | proxy set <sel> pos=x,y,z rot=rx,ry,rz | proxy del <sel>
 py p3ditor_ctl.py prop set class vehicle | view labels=0 wire=1 | say "text" | mark x,y,z "popisek"
@@ -598,6 +601,26 @@ U CSG sítě se zastaví na každé T-junction, kterých je tam plno, takže cel
 stěny nechá na stovkách trojúhelníků — `planar_remesh.py` ho nahrazuje.
 
 ---
+
+### `tools/make_animals.py` — zvířata pro engine
+
+    py tools/make_animals.py zajic [--shape] [--move]
+
+Z cizích modelů v `models/<jméno>/src` udělá zvířata pro Velvet Engine: jednu síť s kostrou, čtyři úrovně detailu, váhy,
+srst jako vrstvu v teple, pohyby a graf, který je střídá podle nálady. Bez přepínačů udělá všechno.
+
+- `animals_mesh.py`: tabulka `ANIMALS` (kde má které zvíře klouby), síť, váhy, UV a úrovně (zjednodušuje je `tools/simplify`,
+  poprvé `cargo build --release` v té složce)
+- `animals_pose.py`, `animals_move.py`: pohyby. Co přišlo s modelem, se použije, zbytek je z klíčových póz; nohy drží na zemi
+  a klouby v mezích dopočet končetin. Ven jde `anims/*.e3a`, graf `<jméno>.json` a `body.json` s rozměry a rychlostmi
+- `animals_check.py`: projde každý snímek a vypíše, co se boří do země nebo do těla, kde se kůže trhá a kde sebou kloub škubne
+- `animals_photo.py`: srst z fotografií skutečných zvířat. Tabulka `VIEWS` má u každého zvířete fotku, obrys a ručně označené
+  body na fotce i na modelu, podle nich se fotka ohne na tělo; co na ní není vidět, dostane kousky srsti ze záběrů zblízka (`FUR`)
+- `animals_coat.py`: textury. Poskládá srst z fotek a dokreslí oči, čumáky, kopyta, rohy a místa, která fotka nemá
+
+Do hry je dá `tools/make_fauna.py` v repozitáři enginu; tam jsou i povahy. Mezivýsledky jsou v `models/.animals`, smazat se můžou,
+kromě složek `photos` a `sounds`: v nich jsou stažené fotky a nahrávky. Fotky jsou volné (volné dílo nebo CC0), odkud která je,
+říká `SOURCES` v `animals_photo.py`; nahrávky má na starosti `tools/make_animal_sounds.py` v repozitáři enginu.
 
 ## Adresáře
 

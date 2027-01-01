@@ -46,3 +46,7 @@ shot*.png
 rv*.json
 review_*.json
 serve.log
+
+# zvirata (tools/make_animals.py): mezivysledky a prelozeny pomocnik
+models/.animals/
+tools/simplify/target/

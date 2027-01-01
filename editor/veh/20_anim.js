@@ -148,15 +148,15 @@ function buildBind(L){
 A.apply=function(){
  if(!A.ready)return;
  // bone matrices, parents first; axes are looked up per LOD only for memory=0
- const memL=memoryLod();
+ const memL=memoryLod(),moves=VEH.motion&&VEH.motion.pose();
  for(const lb of A.order){const b=A.boneMap[lb];
-  const out={hidden:false};let M=M4.ident();
+  const out={hidden:false};let M=moves&&moves[lb]||M4.ident();
   for(const an of b.anims){const m=animMatrix(an,memL||VEH.lods[0],out);if(m)M=mul(m,M);}
   const par=b.parent&&A.boneMap[b.parent];
   b.local=M;b.hidden=out.hidden||(par?par.hidden:false);
   b.M=par?mul(par.M,M):M;}
  for(const L of VEH.lods){
-  if(!L.npts)continue;
+  if(!L.npts||moves&&VEH.motion.playing&&!L.visible)continue;
   if(!L.bind)L.bind=buildBind(L);
   const hidden=new Set();
   if(!L.bind.any){continue;}
