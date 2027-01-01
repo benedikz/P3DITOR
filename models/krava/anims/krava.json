@@ -13,13 +13,20 @@
   "hit": "krava_hit.e3a",
   "shake": "krava_shake.e3a",
   "leap": "krava_leap.e3a",
+  "turn_l": "krava_turn_l.e3a",
+  "turn_r": "krava_turn_r.e3a",
   "twitch": "krava_twitch.e3a",
+  "voice": "krava_voice.e3a",
+  "call": "krava_call.e3a",
+  "cry": "krava_cry.e3a",
   "swish": "krava_swish.e3a",
   "none": "krava_none.e3a"
  },
  "values": {
   "mood": 0,
   "speed": 0,
+  "turn": 0,
+  "turns": 0,
   "fear": 0,
   "bites": 0,
   "hurts": 0,
@@ -30,7 +37,11 @@
   "howls": 0,
   "grooms": 0,
   "twitches": 0,
-  "swishes": 0
+  "swishes": 0,
+  "voice": 0,
+  "calls": 0,
+  "barks": 0,
+  "cries": 0
  },
  "layers": [
   {
@@ -67,7 +78,7 @@
      "by": "speed",
      "mix": [
       [
-       0.905,
+       1.106,
        "walk"
       ],
       [
@@ -75,9 +86,32 @@
        "trot"
       ],
       [
-       5.817,
+       5.813,
        "run"
       ]
+     ],
+     "strides": true,
+     "paces": [
+      0.45,
+      1.7
+     ]
+    },
+    "turn_l": {
+     "clip": "turn_l",
+     "pace": "turns",
+     "goes": 0.327,
+     "paces": [
+      0.5,
+      2.2
+     ]
+    },
+    "turn_r": {
+     "clip": "turn_r",
+     "pace": "turns",
+     "goes": 0.327,
+     "paces": [
+      0.5,
+      2.2
      ]
     },
     "leap": {
@@ -151,6 +185,18 @@
      "time": 0.09
     },
     {
+     "from": "turn_l",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "turn_r",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
      "from": "spring",
      "to": "leap",
      "when": "climbing == 9",
@@ -166,7 +212,7 @@
      "from": "leap",
      "to": "stand",
      "when": "climbing == 0 && speed < 0.1",
-     "time": 0.2
+     "time": 0.257
     },
     {
      "from": "stand",
@@ -193,6 +239,18 @@
      "time": 0.05
     },
     {
+     "from": "turn_l",
+     "to": "hit",
+     "when": "hurts > 0.5",
+     "time": 0.05
+    },
+    {
+     "from": "turn_r",
+     "to": "hit",
+     "when": "hurts > 0.5",
+     "time": 0.05
+    },
+    {
      "from": "hit",
      "to": "go",
      "when": "done && speed > 0.1",
@@ -202,7 +260,7 @@
      "from": "hit",
      "to": "stand",
      "when": "done",
-     "time": 0.2
+     "time": 0.257
     },
     {
      "from": "lie",
@@ -226,37 +284,37 @@
      "from": "lie",
      "to": "up",
      "when": "mood < 4",
-     "time": 0.35
+     "time": 0.449
     },
     {
      "from": "lie",
      "to": "up",
      "when": "mood > 5",
-     "time": 0.35
+     "time": 0.449
     },
     {
      "from": "sleep",
      "to": "up",
      "when": "mood < 4",
-     "time": 0.35
+     "time": 0.449
     },
     {
      "from": "sleep",
      "to": "up",
      "when": "mood > 5",
-     "time": 0.35
+     "time": 0.449
     },
     {
      "from": "down",
      "to": "up",
      "when": "done && mood < 4",
-     "time": 0.35
+     "time": 0.449
     },
     {
      "from": "up",
      "to": "go",
      "when": "done && speed > 0.1",
-     "time": 0.2
+     "time": 0.257
     },
     {
      "from": "spring",
@@ -268,187 +326,319 @@
      "from": "up",
      "to": "stand",
      "when": "done",
-     "time": 0.25
+     "time": 0.321
     },
     {
      "from": "spring",
      "to": "stand",
      "when": "done",
-     "time": 0.25
+     "time": 0.321
     },
     {
      "from": "down",
      "to": "lie",
      "when": "done",
-     "time": 0.5
+     "time": 0.642
     },
     {
      "from": "lie",
      "to": "sleep",
      "when": "mood == 5",
-     "time": 1.6
+     "time": 2.055
     },
     {
      "from": "sleep",
      "to": "lie",
      "when": "mood == 4",
-     "time": 1.6
+     "time": 2.055
+    },
+    {
+     "from": "stand",
+     "to": "turn_l",
+     "when": "turn > 0.12 && speed < 0.1",
+     "time": 0.449
+    },
+    {
+     "from": "stand",
+     "to": "turn_r",
+     "when": "turn < -0.12 && speed < 0.1",
+     "time": 0.449
+    },
+    {
+     "from": "eat",
+     "to": "turn_l",
+     "when": "turn > 0.12 && speed < 0.1",
+     "time": 0.449
+    },
+    {
+     "from": "eat",
+     "to": "turn_r",
+     "when": "turn < -0.12 && speed < 0.1",
+     "time": 0.449
+    },
+    {
+     "from": "alert",
+     "to": "turn_l",
+     "when": "turn > 0.12 && speed < 0.1",
+     "time": 0.449
+    },
+    {
+     "from": "alert",
+     "to": "turn_r",
+     "when": "turn < -0.12 && speed < 0.1",
+     "time": 0.449
+    },
+    {
+     "from": "turn_l",
+     "to": "turn_r",
+     "when": "turn < -0.12",
+     "time": 0.449
+    },
+    {
+     "from": "turn_r",
+     "to": "turn_l",
+     "when": "turn > 0.12",
+     "time": 0.449
     },
     {
      "from": "stand",
      "to": "go",
      "when": "speed > 0.12",
-     "time": 0.25
+     "time": 0.449
     },
     {
      "from": "eat",
      "to": "go",
      "when": "speed > 0.12",
-     "time": 0.25
+     "time": 0.449
     },
     {
      "from": "alert",
      "to": "go",
      "when": "speed > 0.12",
-     "time": 0.25
+     "time": 0.449
     },
     {
      "from": "shake",
      "to": "go",
      "when": "speed > 0.12",
-     "time": 0.25
+     "time": 0.449
+    },
+    {
+     "from": "turn_l",
+     "to": "go",
+     "when": "speed > 0.12",
+     "time": 0.449
+    },
+    {
+     "from": "turn_r",
+     "to": "go",
+     "when": "speed > 0.12",
+     "time": 0.449
     },
     {
      "from": "stand",
      "to": "eat",
      "when": "mood == 2",
-     "time": 0.5
+     "time": 1.284
     },
     {
      "from": "stand",
      "to": "alert",
      "when": "mood == 3",
-     "time": 0.28
+     "time": 0.642
     },
     {
      "from": "stand",
      "to": "down",
      "when": "mood == 4",
-     "time": 0.3
+     "time": 0.514
     },
     {
      "from": "stand",
      "to": "down",
      "when": "mood == 5",
-     "time": 0.3
+     "time": 0.514
     },
     {
      "from": "eat",
      "to": "alert",
      "when": "mood == 3",
-     "time": 0.28
+     "time": 0.642
     },
     {
      "from": "eat",
      "to": "down",
      "when": "mood == 4",
-     "time": 0.3
+     "time": 0.514
     },
     {
      "from": "eat",
      "to": "down",
      "when": "mood == 5",
-     "time": 0.3
+     "time": 0.514
     },
     {
      "from": "eat",
      "to": "stand",
      "when": "mood < 2 && speed < 0.1",
-     "time": 0.45
+     "time": 1.284
     },
     {
      "from": "alert",
      "to": "eat",
      "when": "mood == 2",
-     "time": 0.5
+     "time": 1.284
     },
     {
      "from": "alert",
      "to": "down",
      "when": "mood == 4",
-     "time": 0.3
+     "time": 0.514
     },
     {
      "from": "alert",
      "to": "down",
      "when": "mood == 5",
-     "time": 0.3
+     "time": 0.514
     },
     {
      "from": "alert",
      "to": "stand",
      "when": "mood < 2 && speed < 0.1",
-     "time": 0.45
+     "time": 0.899
     },
     {
      "from": "shake",
      "to": "eat",
      "when": "mood == 2",
-     "time": 0.5
+     "time": 1.284
     },
     {
      "from": "shake",
      "to": "alert",
      "when": "mood == 3",
-     "time": 0.28
+     "time": 0.642
     },
     {
      "from": "shake",
      "to": "down",
      "when": "mood == 4",
-     "time": 0.3
+     "time": 0.514
     },
     {
      "from": "shake",
      "to": "down",
      "when": "mood == 5",
-     "time": 0.3
+     "time": 0.514
     },
     {
      "from": "shake",
      "to": "stand",
      "when": "done",
-     "time": 0.25
+     "time": 0.321
     },
     {
      "from": "go",
      "to": "eat",
      "when": "mood == 2 && speed < 0.1",
-     "time": 0.5
+     "time": 1.284
     },
     {
      "from": "go",
      "to": "alert",
      "when": "mood == 3 && speed < 0.1",
-     "time": 0.28
+     "time": 0.642
     },
     {
      "from": "go",
      "to": "down",
      "when": "mood == 4 && speed < 0.1",
-     "time": 0.3
+     "time": 0.514
     },
     {
      "from": "go",
      "to": "down",
      "when": "mood == 5 && speed < 0.1",
-     "time": 0.3
+     "time": 0.514
     },
     {
      "from": "go",
      "to": "stand",
      "when": "mood < 2 && speed < 0.1",
-     "time": 0.45
+     "time": 0.899
+    },
+    {
+     "from": "turn_l",
+     "to": "eat",
+     "when": "mood == 2 && turns < 0.06",
+     "time": 1.284
+    },
+    {
+     "from": "turn_l",
+     "to": "alert",
+     "when": "mood == 3 && turns < 0.06",
+     "time": 0.642
+    },
+    {
+     "from": "turn_l",
+     "to": "down",
+     "when": "mood == 4 && turns < 0.06",
+     "time": 0.514
+    },
+    {
+     "from": "turn_l",
+     "to": "down",
+     "when": "mood == 5 && turns < 0.06",
+     "time": 0.514
+    },
+    {
+     "from": "turn_l",
+     "to": "stand",
+     "when": "mood < 2 && turns < 0.06",
+     "time": 0.578
+    },
+    {
+     "from": "turn_l",
+     "to": "stand",
+     "when": "turns < 0.02",
+     "time": 0.578
+    },
+    {
+     "from": "turn_r",
+     "to": "eat",
+     "when": "mood == 2 && turns < 0.06",
+     "time": 1.284
+    },
+    {
+     "from": "turn_r",
+     "to": "alert",
+     "when": "mood == 3 && turns < 0.06",
+     "time": 0.642
+    },
+    {
+     "from": "turn_r",
+     "to": "down",
+     "when": "mood == 4 && turns < 0.06",
+     "time": 0.514
+    },
+    {
+     "from": "turn_r",
+     "to": "down",
+     "when": "mood == 5 && turns < 0.06",
+     "time": 0.514
+    },
+    {
+     "from": "turn_r",
+     "to": "stand",
+     "when": "mood < 2 && turns < 0.06",
+     "time": 0.578
+    },
+    {
+     "from": "turn_r",
+     "to": "stand",
+     "when": "turns < 0.02",
+     "time": 0.578
     },
     {
      "from": "stand",
@@ -457,6 +647,39 @@
      "time": 0.18
     }
    ]
+  },
+  {
+   "adds": true,
+   "weight": "voice",
+   "start": "voice",
+   "states": {
+    "voice": {
+     "clip": "voice"
+    }
+   },
+   "go": []
+  },
+  {
+   "adds": true,
+   "weight": "calls",
+   "start": "call",
+   "states": {
+    "call": {
+     "clip": "call"
+    }
+   },
+   "go": []
+  },
+  {
+   "adds": true,
+   "weight": "cries",
+   "start": "cry",
+   "states": {
+    "cry": {
+     "clip": "cry"
+    }
+   },
+   "go": []
   },
   {
    "adds": true,
@@ -511,15 +734,43 @@
    ]
   }
  ],
+ "paws": [
+  [
+   "fore_l_1",
+   "fore_l_2",
+   "fore_l_4"
+  ],
+  [
+   "hind_r_1",
+   "hind_r_2",
+   "hind_r_4"
+  ],
+  [
+   "fore_r_1",
+   "fore_r_2",
+   "fore_r_4"
+  ],
+  [
+   "hind_l_1",
+   "hind_l_2",
+   "hind_l_4"
+  ]
+ ],
  "looks": {
   "bones": [
    "neck",
    "neck2",
    "head"
   ],
-  "most": 70,
+  "most": 62,
+  "pace": 121,
   "in": [
-   "alert"
+   "stand",
+   "alert",
+   "go",
+   "turn_l",
+   "turn_r",
+   "lie"
   ]
  }
 }

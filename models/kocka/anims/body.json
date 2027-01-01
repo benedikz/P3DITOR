@@ -25,7 +25,7 @@
  "limbs": [
   {
    "bone": "pelvis",
-   "radius": 0.0501,
+   "radius": 0.0514,
    "share": 0.27,
    "to": [
     0.0,
@@ -36,7 +36,7 @@
   {
    "bone": "chest",
    "on": "pelvis",
-   "radius": 0.0501,
+   "radius": 0.0514,
    "share": 0.33,
    "times": 2,
    "cone": 18,
@@ -55,7 +55,7 @@
   {
    "bone": "neck",
    "on": "chest",
-   "radius": 0.0294,
+   "radius": 0.0351,
    "share": 0.09,
    "times": 2.5,
    "cone": 45,
@@ -65,7 +65,7 @@
   {
    "bone": "head",
    "on": "neck",
-   "radius": 0.0345,
+   "radius": 0.0373,
    "share": 0.05,
    "times": 8,
    "cone": 40,
@@ -79,7 +79,7 @@
   {
    "bone": "fore_l_1",
    "on": "chest",
-   "radius": 0.009,
+   "radius": 0.019,
    "share": 0.035,
    "times": 0.5,
    "cone": 50,
@@ -89,7 +89,7 @@
   {
    "bone": "fore_l_2",
    "on": "fore_l_1",
-   "radius": 0.0115,
+   "radius": 0.0146,
    "share": 0.02,
    "times": 0.4,
    "bends": [
@@ -106,7 +106,7 @@
   {
    "bone": "fore_l_3",
    "on": "fore_l_2",
-   "radius": 0.0154,
+   "radius": 0.0141,
    "share": 0.01,
    "times": 0.3,
    "bends": [
@@ -202,7 +202,7 @@
   {
    "bone": "hind_l_3",
    "on": "hind_l_2",
-   "radius": 0.0153,
+   "radius": 0.017,
    "share": 0.01,
    "times": 0.3,
    "bends": [
@@ -250,7 +250,7 @@
   {
    "bone": "hind_r_3",
    "on": "hind_r_2",
-   "radius": 0.0157,
+   "radius": 0.0165,
    "share": 0.01,
    "times": 0.3,
    "bends": [
@@ -298,6 +298,11 @@
   "shake": 1.0,
   "leap": 0.7,
   "hit": 0.6,
+  "turn_l": 0.62,
+  "turn_r": 0.62,
+  "voice": 1.0,
+  "call": 2.4,
+  "cry": 2.4,
   "twitch": 0.42,
   "none": 0.5
  }
