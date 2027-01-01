@@ -798,12 +798,14 @@ def wolf(m, deer):
     up = {**down, "neck": 8, "head": 10, "ear": -6, "jaw": 4}
     e = alive(b, 9, 31, 7, 14, tail=4, sway=0.6)
 
+    pulls = (1.1, 1.5, 3.2, 3.55, 3.9, 5.2)
+
     def eats(t):
         k = smooth((t - 6.1) / 0.5) * (1 - smooth((t - 7.9) / 0.6))
-        pull = sum(np.exp(-((t - c) / 0.16) ** 2) for c in (1.1, 1.5, 3.2, 3.55, 3.9, 5.2))
+        pull = sum(np.exp(-((t - c) / 0.16) ** 2) for c in pulls)
         chew = 0.5 - 0.5 * np.cos(TAU * 2.6 * t)
         return add(part(down, up, k), {"z": -0.035 * pull, "neck": -9 * pull, "head": 8 * pull, "headr": 9 * pull * np.sin(t * 9), "jaw": chew * (9 if k < 0.5 else 6) * (1 - min(pull, 1))}, e(t))
-    m.pose("eat", 9, eats)
+    m.pose("eat", 9, eats, marks=bites([c - 0.08 for c in pulls], [k / 1.3 for k in range(1, 12)], "gnaw", "gnaw"))
 
     flat = {"h.s": lying(b, "hind", 86), "f.s": lying(b, "fore", 88)}
     lies = laid_down(b, {"h.x": 0.10, "h.k": 0.25, "h.y": 0.01, "f.z": 0.48, "f.x": 0.02, "neck": 2, "level": 0.6, "taily": 12, "tailyc": 10, "tailc": 16, **flat})
@@ -819,8 +821,8 @@ def wolf(m, deer):
     # Hips first, elbows after; up the other way.
     sits = tail_down(b, seated(b, {"spine1": 5, "spine2": 7, "chest": 9, "neck": 8, "level": 0.7, "h.x": 0.06, "h.k": 0.25, "h.s": flat["h.s"], "tailc": 18}))
     half = part(sits, lies, 0.55)
-    m.pose("down", 2.3, Keys([(0, stand), (0.3, {**stand, "neck": 20, "y": -0.05, "hl.z": 0.02, "hr.z": 0.10}), (1.05, sits), (1.35, sits), (1.9, half), (2.3, lies)]), False, low=True)
-    m.pose("up", 1.7, Keys([(0, lies), (0.35, add(lies, {"neck": -14, "y": 0.03})), (0.85, {**part(lies, stand, 0.55), "f.z": 0.16, "f.s": -12, "h.s": -36, "pitch": -7, "neck": -6}), (1.25, {**stand, "y": -0.04, "f.z": 0.08, "neck": 10}), (1.7, stand)]), False, low=True)
+    m.pose("down", 2.3, Keys([(0, stand), (0.3, {**stand, "neck": 20, "y": -0.05, "hl.z": 0.02, "hr.z": 0.10}), (1.05, sits), (1.35, sits), (1.9, half), (2.3, lies)]), False, low=True, marks=[(0.3, "step"), (0.9, "rustle"), (1.9, "rustle")])
+    m.pose("up", 1.7, Keys([(0, lies), (0.35, add(lies, {"neck": -14, "y": 0.03})), (0.85, {**part(lies, stand, 0.55), "f.z": 0.16, "f.s": -12, "h.s": -36, "pitch": -7, "neck": -6}), (1.25, {**stand, "y": -0.04, "f.z": 0.08, "neck": 10}), (1.7, stand)]), False, low=True, marks=[(0.3, "rustle"), (0.85, "step"), (1.25, "step")])
 
     m.gait("walk", native(b, "wolf_wolf_walkfast_f"), 0.96)
     m.gait("trot", borrow(b, deer, "trot", 0.70, 0.66, 0.85, more=wags(26, 4)), 0.50)
@@ -903,6 +905,11 @@ def bows(q, neck, head=None):
 
 # ---------------------------------------------------------------- what all do
 
+def bites(tears, chews, tear="tear", chew="chew", apart=0.3):
+    """marks of what is torn off, and of the jaws that close on it where nothing is torn just then"""
+    return sorted([(max(t, 0.01), tear) for t in tears] + [(t, chew) for t in chews if all(abs(t - u) > apart for u in tears)])
+
+
 def shakes(m, stand, long, much=1.0):
     """as if out of water: from the head to the tail"""
     def f(t):
@@ -910,7 +917,8 @@ def shakes(m, stand, long, much=1.0):
         w = lambda lag: np.sin(TAU * 5.2 * t - lag) * k * much  # noqa: E731
         return add(stand, {"headr": 26 * w(0), "neckr": 14 * w(0.5), "chestr": 9 * w(1.1), "roll": 7 * w(2.0), "earl": 30 * w(0.4), "earr": -30 * w(0.4), "taily": 26 * w(2.8), "tailyc": 14 * w(3.3),
                            "y": -0.03 * k, "f.x": 0.03 * k, "h.x": 0.03 * k, "neck": 14 * k, "lid": 40 * k})
-    m.pose("shake", long, f, False, rate=60)
+    # The flaps of the recording go on for three of these.
+    m.pose("shake", long, f, False, rate=60, marks=[(t, "shake") for t in np.arange(0.14, long - 0.7, 3 / 5.2)] or [(0.14, "shake")])
 
 
 def flinch(m, stand):
@@ -1007,16 +1015,17 @@ def stag(m, _=None):
     w = b.moves["stand_breathing_01"]["world"]
     m.native("stand", np.concatenate([w[:-1], w]), life=life)
     chew = alive(b, 6, 31, 8, 24, tail=6, pitch=3, every=2.4)
-    m.native("eat", "stand_eating_01", a=46, e=46 + 181, life=lambda t: {**chew(t), "jaw": 3 + 3 * np.sin(TAU * 1.5 * t), "jawy": 2.5 * np.cos(TAU * 1.5 * t)})
+    shut = [(0.75 + k) / 1.5 - 0.05 for k in range(9)]
+    m.native("eat", "stand_eating_01", a=46, e=46 + 181, marks=bites(shut[::3], shut), life=lambda t: {**chew(t), "jaw": 3 + 3 * np.sin(TAU * 1.5 * t), "jawy": 2.5 * np.cos(TAU * 1.5 * t)})
     a = alive(b, 5, 21, 12, 20, tail=3, sway=0.3, pitch=2, every=1.7, breath=0.6)
     m.pose("alert", 5, lambda t: add(STAGGER, {"neck": -30, "head": 22, "level": 0.5, "ear": -12, "tail": 10, "y": 0.012, "z": 0.015}, a(t)))
     life = alive(b, 10.66, 41, 26, 26, tail=4, sway=0, pitch=7)
     w = worlds(b, closed(b, locals_(b, recentred(b, b.moves["take_001"]["world"]))))
-    m.native("lie", np.concatenate([w[:-1], w]), life=lambda t: {**life(t), "jaw": 2.4 + 2.4 * np.sin(TAU * 1.03 * t), "jawy": 4 * np.cos(TAU * 1.03 * t)})
+    m.native("lie", np.concatenate([w[:-1], w]), marks=[((0.75 + k) / 1.03 - 0.12, "cud") for k in range(10)], life=lambda t: {**life(t), "jaw": 2.4 + 2.4 * np.sin(TAU * 1.03 * t), "jawy": 4 * np.cos(TAU * 1.03 * t)})
     br = alive(b, 5.33, 51, 0, 10, tail=0, sway=0)
     m.native("sleep", recentred(b, b.moves["lying_idle_02"]["world"]), life=lambda t: {**br(t), "lid": 30})
-    m.native("down", "trans_stand_to_lying", False)
-    m.native("up", "trans_lying_to_stand", False)
+    m.native("down", "trans_stand_to_lying", False, marks=[(0.3, "step"), (1.2, "rustle"), (2.2, "rustle")])
+    m.native("up", "trans_lying_to_stand", False, marks=[(0.3, "rustle"), (1.6, "step"), (2.3, "step")])
     m.gait("walk", native(b, "walkslow"), 1.33)
     m.gait("pace", native(b, "walk"), 0.98)
     # It goes at 7 m/s as it came: a quieter one beside it.
@@ -1059,7 +1068,8 @@ def cow(m, deer):
         side = 13 * np.sin(TAU * t / 8) - 5
         tear = np.sin(TAU * 1.0 * t)
         return add(graze, {"necky": side, "heady": side * 0.4, "neck": 1.6 * tear, "head": -5 * max(tear, 0), "headr": 4 * np.sin(TAU * t / 8 + 1)}, cud(t, 1.0, 0.8), swish(t, 1.6), swish(t, 5.4, -1), e(t))
-    m.pose("eat", 8, grazes)
+    # Its jaws close on the grass at every full second, and it jerks its head up; now and then it only chews.
+    m.pose("eat", 8, grazes, marks=bites([0.02, 1.02, 2.02, 4.02, 5.02, 7.02], [3, 6]))
 
     flat = {"h.s": lying(b, "hind", 84), "f.s": lying(b, "fore", -84), "f.p": 84, "f.y": -0.012, "h.y": -0.035}
     on = {"h.x": 0.16, "h.k": 0.3, "f.x": 0.02, "neck": 8, "head": 4, "level": 0.35, "roll": 5, **flat}
@@ -1068,7 +1078,7 @@ def cow(m, deer):
         lies = laid_down(b, lies, back=-0.02)
         lies = {**lies, "f.z": kneeling(b, build(b, lies))}
     life = alive(b, 12, 41, 22, 30, tail=4, sway=0, pitch=4, every=3.0)
-    m.pose("lie", 12, lambda t: add(lies, life(t), cud(t, 1.0) if t < 10.4 else cud(t, 1.0, 1 - smooth((t - 10.4) / 0.2) + smooth((t - 11.8) / 0.2))))
+    m.pose("lie", 12, lambda t: add(lies, life(t), cud(t, 1.0) if t < 10.4 else cud(t, 1.0, 1 - smooth((t - 10.4) / 0.2) + smooth((t - 11.8) / 0.2))), marks=[(k - 0.15, "cud") for k in range(1, 11)])
     turned = snout(b, {**lies, "necky": 58, "heady": 30, "chesty": 9, "head": 18, "level": 0.2, "lid": 40, "ear": 14}, 0.05, lo=8)
     br = alive(b, 10, 51, 0, 16, breath=0.2, tail=0, sway=0)
     m.pose("sleep", 10, lambda t: add(turned, br(t)))
@@ -1077,8 +1087,8 @@ def cow(m, deer):
     knees = {"pitch": 17, "y": -0.16, "z": 0.03, "neck": 12, "level": 0.5, **{k: v for k, v in lies.items() if k.startswith("f.")}, "hl.z": -0.02, "hr.z": 0.16}
     knees["f.z"] = kneeling(b, build(b, knees))
     near = add(part(knees, lies, 0.5), {"pitch": 7})
-    m.pose("down", 4.2, Keys([(0, stand), (0.8, {**stand, "neck": 34, "y": -0.03, "fl.z": -0.02}), (1.7, knees), (2.3, add(knees, {"z": 0.02, "h.z": 0.05})), (3.2, near), (3.9, add(lies, {"y": 0.01})), (4.2, lies)]), False, low=True)
-    m.pose("up", 3.4, Keys([(0, lies), (0.5, add(lies, {"neck": 10, "z": 0.03})), (1.3, add(knees, {"z": 0.05, "neck": 10})), (1.9, knees), (2.3, {**part(knees, stand, 0.5), "fl.z": 0.20, "f.s": 20, "f.p": 20}), (2.8, {**stand, "y": -0.03, "neck": 14}), (3.4, stand)]), False, low=True)
+    m.pose("down", 4.2, Keys([(0, stand), (0.8, {**stand, "neck": 34, "y": -0.03, "fl.z": -0.02}), (1.7, knees), (2.3, add(knees, {"z": 0.02, "h.z": 0.05})), (3.2, near), (3.9, add(lies, {"y": 0.01})), (4.2, lies)]), False, low=True, marks=[(0.7, "step"), (1.5, "rustle"), (2.3, "step"), (3.3, "rustle")])
+    m.pose("up", 3.4, Keys([(0, lies), (0.5, add(lies, {"neck": 10, "z": 0.03})), (1.3, add(knees, {"z": 0.05, "neck": 10})), (1.9, knees), (2.3, {**part(knees, stand, 0.5), "fl.z": 0.20, "f.s": 20, "f.p": 20}), (2.8, {**stand, "y": -0.03, "neck": 14}), (3.4, stand)]), False, low=True, marks=[(0.4, "rustle"), (1.8, "step"), (2.4, "step"), (2.8, "step")])
 
     def tail(up, side, beats):
         def f(q, u):
@@ -1120,7 +1130,7 @@ def hare(m, _=None):
 
     e = alive(b, 6, 31, 9, 16, tail=2, sway=0, pitch=2, every=1.9)
     graze = snout(b, {"f.z": 0.06, "spine2": 2, "chest": 6, "head": 10, "ear": 12}, 0.01, hi=90)
-    m.pose("eat", 6, lambda t: add(graze, {"neck": 1.5 * np.sin(TAU * t / 3), "necky": 12 * np.sin(TAU * t / 6), "jaw": 3.5 - 3.5 * np.cos(TAU * 4 * t), "jawy": 2 * np.sin(TAU * 4 * t)}, sniff(t), e(t)))
+    m.pose("eat", 6, lambda t: add(graze, {"neck": 1.5 * np.sin(TAU * t / 3), "necky": 12 * np.sin(TAU * t / 6), "jaw": 3.5 - 3.5 * np.cos(TAU * 4 * t), "jawy": 2 * np.sin(TAU * 4 * t)}, sniff(t), e(t)), marks=[(k / 2, "chew") for k in range(1, 12) if k % 4])
 
     # Up on its hind legs to see over the grass.
     tall = {"y": 0.10, "z": -0.12, "pitch": -44, "spine1": -3, "spine2": -3, "chest": -2, "neck": 12, "level": 0.9, "ear": -14, "f.b": 0, "f.y": 1.02, "f.z": -0.34, "f.s": 62, "f.p": 58, "h.z": 0.0}
@@ -1194,7 +1204,7 @@ def cat(m, g):
     crouch = {"y": -0.34, "pitch": 7, "spine1": 2, "spine2": 2, "chest": 5, "f.z": 0.12, "f.s": -18, "h.z": 0.10, "h.s": hind["h.s"] * 0.6, "h.x": 0.03, "head": 14, "ear": 8, "tail": 4, "tailc": 16}
     eats = snout(b, crouch, 0.02, hi=80)
     e = alive(b, 7, 31 + k0, 3, 20, tail=8, sway=0.3, pitch=1)
-    m.pose("eat", 7, lambda t: add(eats, {"jaw": 6 - 6 * np.cos(TAU * 3 * t), "head": 3 * np.sin(TAU * 1.5 * t), "headr": 8 * np.sin(TAU * 2 * t / 7), "necky": 4 * np.sin(TAU * t / 7)}, e(t)), low=True)
+    m.pose("eat", 7, marks=[(k * 2 / 3 - 0.04, "gnaw") for k in range(1, 11)], low=True, f=lambda t: add(eats, {"jaw": 6 - 6 * np.cos(TAU * 3 * t), "head": 3 * np.sin(TAU * 1.5 * t), "headr": 8 * np.sin(TAU * 2 * t / 7), "necky": 4 * np.sin(TAU * t / 7)}, e(t)))
 
     loaf = tail_down(b, elbows(b, laid_down(b, {"h.x": 0.07, "f.z": 0.42, "f.x": -0.01, "neck": -4, "level": 0.7, **hind, **fore, **wrap}, back=-0.02)))
     life = alive(b, 12, 51 + k0, 24, 20, tail=2, sway=0, every=2.8)
@@ -1428,7 +1438,9 @@ def move(b, to):
     out = Path(to) / "anims"
     (out / f"{b.name}.json").write_text(json.dumps(graph(m), indent=1) + "\n", encoding="utf-8", newline="\n")
     feet = {"stride": round(m.made["walk"]["speed"] * m.made["walk"]["long"], 3), "at": [[round(float(b.at[f"{g}_4"][0]), 3), round(float(b.at[f"{g}_4"][2]), 3)] for g in LEGS]}
-    body = {"height": round(float(b.p[b.part == 0][:, 1].max()), 3), "long": round(b.size, 3), "feet": feet, "limbs": limbs(b),
+    # Nose and rump; what the tail does keeps nobody away.
+    own = b.p[b.w[:, [i for i, n in enumerate(b.names) if n.startswith("tail")]].sum(1) < 0.3][:, 2]
+    body = {"height": round(float(b.p[b.part == 0][:, 1].max()), 3), "long": round(b.size, 3), "reaches": [round(float(own.max()), 3), round(float(-own.min()), 3)], "feet": feet, "limbs": limbs(b),
             "speeds": {k: round(v["speed"], 3) for k, v in m.made.items() if "speed" in v}, "long_of": {k: round(v["long"], 3) for k, v in m.made.items()}}
     (out / "body.json").write_text(json.dumps(body, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(b.name, len(m.made), "motions", sum(f.stat().st_size for f in out.iterdir()) // 1024, "kB")

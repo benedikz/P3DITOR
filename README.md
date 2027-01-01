@@ -613,6 +613,8 @@ srst jako vrstvu v teple, pohyby a graf, který je střídá podle nálady. Bez 
   poprvé `cargo build --release` v té složce)
 - `animals_pose.py`, `animals_move.py`: pohyby. Co přišlo s modelem, se použije, zbytek je z klíčových póz; nohy drží na zemi
   a klouby v mezích dopočet končetin, a co by přesto zajelo do země, zvedne `dry`. Ven jde `anims/*.e3a`, graf `<jméno>.json` a `body.json` s rozměry a rychlostmi
+  V pohybech jsou značky (`step`, `tear`, `chew`, `cud`, `gnaw`, `shake`, `rustle`): kdy dopadne noha, trhne se tráva nebo sklapnou
+  čelisti; co je u nich slyšet, říká `marks` v `tools/make_fauna.py`
 - `animals_mouth.py`: tlama, která se dá otevřít: řez mezi pysky, patro, jazyk a zuby
 - `animals_iron.py`: vyžehlí z vah záhyby, do kterých by se kůže skládala v pohybu; síť sama o záhyby a obrácené normály přijde
   v `unfolded` a `righted` z `animals_mesh.py`
