@@ -434,6 +434,8 @@ def coat(b, d, shape, say=print):
         if name in PAINTED:
             painted = np.maximum(painted, PAINTED[name](tail=tail, ears=ears, head=head, nape=nape, hollow=hollow, at_ear=at_ear, at_tail=at_tail, trunk=trunk, rump=rump, n=n, soft=soft))
         if name == "kocka3":
+            # A brow hair in the photograph would lie on it like a scratch.
+            fine = np.minimum(fine, 0.40)
             # Black hair glints, white hair hides its shade.
             white = soft(0.10, 0.50, c.c.mean(1))[:, None]
             fine = fine * (1.1 - 0.7 * white)
@@ -492,7 +494,7 @@ def coat(b, d, shape, say=print):
     if name == "krava":
         m = np.zeros(len(p), np.float32)
         t = np.zeros(len(p), np.float32)
-        for root, way_, end in (((-0.13, 1.43, 1.40), (-0.23, 1.46, 1.43), (-0.24, 1.56, 1.47)), ((0.155, 1.42, 1.34), (0.22, 1.46, 1.37), (0.215, 1.56, 1.39))):
+        for root, way_, end in (((-0.145, 1.429, 1.32), (-0.222, 1.468, 1.375), (-0.237, 1.543, 1.42)), ((0.11, 1.42, 1.325), (0.20, 1.462, 1.385), (0.209, 1.525, 1.43))):
             for k, (a, e) in enumerate(((root, way_), (way_, end))):
                 a, e = V(*a), V(*e) - V(*a)
                 s = np.clip((p - a) @ e / (e @ e), 0, 1.2)
@@ -520,10 +522,14 @@ def coat(b, d, shape, say=print):
         skin("#e4ddd0", soft(0.35, 0.65, thin), 0.45)
     if "tongue" in " ".join(b.names):
         skin(Paint(len(p), "#b8635f").over("#8c3f40", soft(0.5, 0.8, cloud(p, 0.008, 90))).c, of("tongue") * 1.3 * soft(0.55, 0.35, d.of(b.ao)) ** (name == "jelen"), 0.34, (cloud(p, 0.0016, 91, 2) - 0.5) * 0.9)
-    if name == "kocka":
-        # It came with its mouth open: pink inside, white teeth are loose no more.
-        inside = head * soft(0.0025, -0.0015, np.abs(p[:, 0]) - 0.0095) * soft(0.2115, 0.2085, p[:, 1]) * soft(0.1925, 0.1965, p[:, 1]) * soft(0.262, 0.268, p[:, 2]) * soft(0.85, 0.55, d.of(b.ao))
-        skin("#a85d58", inside, 0.35)
+    # Inside of the mouth: dark lips, wet flesh that goes dark towards the throat, a tongue and teeth.
+    within = np.zeros(len(p), np.float32)
+    if getattr(b, "mouth", np.zeros(1)).any():
+        inside, tongue, teeth, throat = d.of(b.mouth).T
+        within = soft(0.10, 0.55, inside)
+        flesh, rim, lick = {"krava": ("#b98479", "#8d6a5e", "#b88a82"), "jelen": ("#9c655e", "#2b201b", "#a97a74")}.get(name, ("#b9696a", "#5a3532", "#cf8583"))
+        q = Paint(len(p), flesh).over("#8c4a48", soft(0.45, 0.8, cloud(p, b.size * 0.008, 89)) * 0.35).over(lick, tongue).over(rim, soft(0.8, 0.3, inside)).over("#e3d9c0", soft(0.10, 0.45, teeth)).c
+        skin(q * (1 - 0.55 * throat)[:, None], within, 0.30 + 0.12 * tongue, (cells - 0.5) * (0.25 + 0.6 * tongue))
 
     # ---- eyes
     shine = np.zeros(len(p), np.float32)
@@ -585,12 +591,17 @@ def coat(b, d, shape, say=print):
     x = -(hx * k) * (1 - bare) - gx * q
     y = -(hy * k) * (1 - bare) - gy * q
     far, at = cKDTree(shape[0]).query(d.p0, k=4, workers=-1)
+    # Hairs that stand on the skin are no dents in it.
+    skin_, of_skin = np.flatnonzero(shape[4]), d.part == 0
+    if len(skin_) > 1000:
+        far[of_skin], near = cKDTree(shape[0][skin_]).query(d.p0[of_skin], k=4, workers=-1)
+        at[of_skin] = skin_[near]
     m = shape[1][at]
     fits = np.maximum((m * d.n0[:, None]).sum(2), 0) ** 2 / (far + 1e-5)
     m = (m * fits[..., None]).sum(1)
     m = unit(np.where(fits.sum(1)[:, None] > 0, m, d.n0))
     z = np.maximum((m * d.n0).sum(1), 0.35)
-    nx, ny = np.clip((m * d.t).sum(1) / z, -1.2, 1.2) * (1 - shine), np.clip((m * d.up).sum(1) / z, -1.2, 1.2) * (1 - shine)
+    nx, ny = np.clip((m * d.t).sum(1) / z, -1.2, 1.2) * (1 - shine) * (1 - within), np.clip((m * d.up).sum(1) / z, -1.2, 1.2) * (1 - shine) * (1 - within)
     x, y = np.clip(x + nx, -1.6, 1.6), np.clip(y + ny, -1.6, 1.6)
     z = 1 / np.sqrt(1 + x * x + y * y)
     normal = np.stack([x * z, y * z, z], 1) * 0.5 + 0.5
@@ -600,6 +611,9 @@ def coat(b, d, shape, say=print):
     near = 1 / (far + 1e-4 * np.ptp(d.p0, axis=0).max())
     ao = (b.fine_ao[1][at] * near).sum(1) / near.sum(1)
     ao = np.clip(ao * 1.08, 0.12, 1)
+    if within.any():
+        # Reckoned with the mouth shut, it would be pitch dark.
+        ao = ao * (1 - within) + (0.72 - 0.45 * throat) * within
     ao = np.clip(ao * (0.80 + 0.25 * np.where(bare > 0.5, 1, fur)), 0, 1)
     c.c *= (0.80 + 0.20 * ao)[:, None]
     rough = np.clip(rough + (0.5 - lock) * 0.10 * (1 - bare), 0.05, 1)

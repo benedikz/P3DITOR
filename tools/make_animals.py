@@ -4,7 +4,8 @@ warmth and motions.
     py -3 tools/make_animals.py [names] [--shape] [--move] [--to folder]
 
 Writes <folder>/<name>.e3m with textures/ beside it and its motions in <folder>/anims; the folder is models/<name> unless said.
-Shapes live in animals_mesh.py, postures in animals_pose.py, coats in animals_coat.py and motions in animals_move.py.
+Shapes live in animals_mesh.py and animals_mouth.py, postures in animals_pose.py, coats in animals_coat.py, motions in animals_move.py;
+animals_iron.py takes the creases out of the skin.
 """
 import pickle
 import sys
@@ -15,6 +16,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import animals_coat as coats  # noqa: E402
+import animals_iron as iron  # noqa: E402
 import animals_mesh as mesh  # noqa: E402
 import animals_pose as poses  # noqa: E402
 from animals_mesh import ANIMALS, ROOT, V  # noqa: E402
@@ -32,11 +34,17 @@ def shaped(name, again=False):
     """the animal at its rest with its levels; reckoned once"""
     KEPT.mkdir(exist_ok=True)
     f = KEPT / f"{name}.pickle"
-    code = max((Path(__file__).parent / n).stat().st_mtime for n in ("animals_mesh.py", "animals_pose.py"))
+    code = max((Path(__file__).parent / n).stat().st_mtime for n in ("animals_mesh.py", "animals_mouth.py", "animals_pose.py", "animals_iron.py"))
     if f.exists() and f.stat().st_mtime > code and not again:
         return pickle.loads(f.read_bytes())
     b, fine, goals = mesh.shape(name)
     b = poses.rested(b)
+    # A cat's ears are folds themselves.
+    if not name.startswith("kocka"):
+        print(name, mesh.unfolded(b))
+    if name == "jelen":
+        # Its withers came as a corner.
+        print(name, mesh.softened(b, mesh.V(0, 1.305, 0.43), 0.24))
     b.size = float(np.ptp(b.p[b.part == 0][:, 2]))
     b.kinds = mesh.kinds(b)
     if name == "kocka3":
@@ -54,9 +62,12 @@ def shaped(name, again=False):
             b.w[b.part == i] = np.eye(len(b.names))[b.i(own if b.has(own) else "head")]
         elif k == "whisker":
             b.w[b.part == i] = np.eye(len(b.names))[b.i("head")]
+    print(name, mesh.righted(b))
     more, said = mesh.levels(b, b.lods[0], goals[1:])
     b.lods = [b.lods[0], *more]
     b.ao = coats.shade(b.p0, b.n0, b.lods[0])
+    said += f"; {mesh.recoloured(b)} recoloured"
+    b.w = iron.ironed(b)
     used, f_ = np.unique(fine[3], return_inverse=True)
     p, f_ = fine[2][used], f_.reshape(-1, 3)
     b.fine_ao = (p, coats.shade(p, mesh.normals(p, f_), f_))

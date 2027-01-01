@@ -244,7 +244,7 @@ def tip(b, name):
         return b.end(name)
     e = unit(a - b.at[b.up[name]])
     far = (q - a) @ e
-    return q[far > np.percentile(far, 97)].mean(0)
+    return q[far >= np.percentile(far, 97)].mean(0)
 
 
 def project(b, d, v, of):

@@ -612,11 +612,89 @@ def small(b, d):
     return out
 
 
+def dry(b, world, rate, loops):
+    """The same with nothing in the ground that would not sink there: feet are lifted onto it, each by as much as it is under it, and
+    the neck turned up where the head or the throat is."""
+    world, tall = np.array(world, float), b.tall
+    under_ = {n: [b.i(k) for k in b.names if n in chain(b, k)] for n in b.names}
+
+    def even(need):
+        # Lifted a little before and after it is needed, so that nothing jerks.
+        wide, soft = max(int(round(0.10 * rate)), 1) * 2 + 1, 0.05 * rate
+        ends = need[:-1] if loops else need
+        out = np.maximum(ends, gaussian_filter1d(maximum_filter1d(ends, wide, mode="wrap" if loops else "nearest"), soft, mode="wrap" if loops else "nearest"))
+        return np.append(out, out[0]) if loops else out
+
+    def turned(k, bone, r):
+        j = world[k, b.i(bone), :3, :3] @ b.at[bone] + world[k, b.i(bone), :3, 3]
+        for i in under_[bone]:
+            world[k, i, :3, :3], world[k, i, :3, 3] = r @ world[k, i, :3, :3], r @ (world[k, i, :3, 3] - j) + j
+
+    def joint(k, bone):
+        return world[k, b.i(bone), :3, :3] @ b.at[bone] + world[k, b.i(bone), :3, 3]
+
+    necks = [n for n in ("neck", "neck2", "neck3", "head", "jaw") if b.has(n)]
+    face = np.flatnonzero((b.w[:, [b.i(n) for n in necks[1:]]].sum(1) > 0.7) & (b.part == 0))
+    need = even(np.array([max(0.0, -heights(b, w, face).min() - 0.006 * tall) for w in world]))
+    if need.max() > 0.01 * tall:
+        for k in np.flatnonzero(need > 1e-4):
+            for _ in range(4):
+                low = heights(b, world[k], face)
+                lacks = need[k] if _ == 0 else -low.min() - 0.006 * tall
+                if lacks < 1e-4:
+                    break
+                at = b.p[face[low.argmin()]]
+                m = world[k, b.i("head")]
+                far = np.linalg.norm((m[:3, :3] @ at + m[:3, 3] - joint(k, "neck"))[[0, 2]])
+                side = world[k, b.i("neck"), :3, :3] @ V(1, 0, 0)
+                turned(k, "neck", about(side, -np.arcsin(np.clip(lacks / max(far, 0.1 * tall), 0, 0.5))))
+    for leg in ("fore_l", "fore_r", "hind_l", "hind_r"):
+        own = [n for n in b.names if n.startswith(leg + "_")]
+        foot = np.flatnonzero(b.w[:, [b.i(n) for n in own[3:]]].sum(1) > 0.6)
+        need = even(np.array([max(0.0, -heights(b, w, foot).min() - 0.003 * tall) for w in world]))
+        for k in np.flatnonzero(need > 2e-4):
+            p, q, r = joint(k, own[0]), joint(k, own[1]), joint(k, own[-1])
+            to, back = r + V(0, need[k], 0), world[k, [b.i(n) for n in under_names(b, own[-1])], :3, :3].copy()
+            thigh, shin, was = np.linalg.norm(q - p), np.linalg.norm(r - q), np.linalg.norm(r - p)
+            far = np.clip(np.linalg.norm(to - p), abs(thigh - shin) * 1.001, (thigh + shin) * 0.9995)
+            angle = lambda z: np.arccos(np.clip((thigh ** 2 + shin ** 2 - z ** 2) / (2 * thigh * shin), -1, 1))  # noqa: E731
+            turned(k, own[1], about(np.cross(q - p, r - q), angle(was) - angle(far)))
+            a, c = joint(k, own[-1]) - p, to - p
+            turned(k, own[0], about(np.cross(a, c), np.arccos(np.clip(a @ c / (np.linalg.norm(a) * np.linalg.norm(c)), -1, 1))))
+            # The foot stays as it was turned.
+            r = joint(k, own[-1])
+            for n, m in zip(under_names(b, own[-1]), back):
+                turn = m @ world[k, b.i(n), :3, :3].T
+                world[k, b.i(n), :3, :3], world[k, b.i(n), :3, 3] = m, turn @ (world[k, b.i(n), :3, 3] - r) + r
+    return world
+
+
+def chain(b, bone):
+    """a bone and all it hangs on"""
+    out = []
+    while bone:
+        out.append(bone)
+        bone = b.up[bone]
+    return out
+
+
+def under_names(b, bone):
+    return [n for n in b.names if bone in chain(b, n)]
+
+
+def about(axis, angle):
+    """a turn about an axis"""
+    long = np.linalg.norm(axis)
+    return np.eye(3) if long < 1e-12 else Rotation.from_rotvec(axis / long * angle).as_matrix()
+
+
 class Maker:
     """Collects the clips of one animal."""
 
     def __init__(self, b, to):
         self.b, self.to, self.made = b, Path(to) / "anims", {}
+        # What is only laid over something else stands on nothing.
+        self.laid = ("voice", "call", "bark", "cry", "twitch", "swish", "none")
         self.to.mkdir(parents=True, exist_ok=True)
 
     def put(self, what, world, rate=FPS, loops=True, travel=0.0, marks=()):
@@ -625,6 +703,8 @@ class Maker:
         local = locals_(b, np.asarray(world))
         if loops:
             local = closed(b, local)
+        if what not in self.laid:
+            local = locals_(b, dry(b, worlds(b, local), rate, loops))
         write_clip(self.to / f"{b.name}_{what}.e3a", f"{b.name}_{what}", b, local, rate, loops, (0, 0, travel), marks)
         self.made[what] = dict(local=local, rate=rate, loops=loops, travel=travel, marks=list(marks), long=(len(local) - 1) / rate)
         return self.made[what]
@@ -743,10 +823,14 @@ def wolf(m, deer):
     m.pose("up", 1.7, Keys([(0, lies), (0.35, add(lies, {"neck": -14, "y": 0.03})), (0.85, {**part(lies, stand, 0.55), "f.z": 0.16, "f.s": -12, "h.s": -36, "pitch": -7, "neck": -6}), (1.25, {**stand, "y": -0.04, "f.z": 0.08, "neck": 10}), (1.7, stand)]), False, low=True)
 
     m.gait("walk", native(b, "wolf_wolf_walkfast_f"), 0.96)
-    m.gait("trot", borrow(b, deer, "trot", 0.95, 0.72, 0.9, more=wags(26, 4)), 0.56)
+    m.gait("trot", borrow(b, deer, "trot", 0.70, 0.66, 0.85, more=wags(26, 4)), 0.50)
 
     m.gait("run", borrow(b, deer, "sprint", 1.22, 0.85, 0.9, more=folds(1.0, 62)), 0.36)
-    m.native("howl", "wolf_wolf_howl", False, life=alive(b, 6.04, 61, 0, 5, tail=0))
+    # Its head stays up as long as the longest howl (`after` in tools/make_fauna.py of the engine is when it has come up).
+    w = native(b, "wolf_wolf_howl")
+    t = np.concatenate([np.arange(0, 42), np.linspace(42, 138, 126, endpoint=False), np.arange(138, len(w))])
+    i = np.minimum(t.astype(int), len(w) - 2)
+    m.native("howl", np.array([np.vstack([blend(b, w[a, :, :3], w[a + 1, :, :3], k).transpose(1, 0, 2), w[:1, :, 3]]).transpose(1, 0, 2) for a, k in zip(i, t - i)]), False, life=alive(b, 7.04, 61, 0, 5, tail=0))
     m.gait("sneak", borrow(b, deer, "sneak", more=creeps(0.10, 16)), 1.9)
 
     snap = {"z": 0.16, "y": -0.05, "pitch": 2, "neck": 26, "head": -26, "ear": 26, "f.z": 0.14, "fl.z": 0.1, "hl.z": -0.16, "hr.z": -0.02}
@@ -754,6 +838,8 @@ def wolf(m, deer):
     shakes(m, stand, 1.7)
     leaps(m, stand)
     flinch(m, stand)
+    turning(m, stand, 46, 0.85)
+    calls(m, 20, call=dict(neck=8, head=3, ear=24, shakes=0.5), cry=dict(neck=10, head=5, ear=30))
     ears(m)
 
 
@@ -840,6 +926,54 @@ def ears(m):
     m.extra("twitch", 0.42, f("l", 24))
 
 
+def calls(m, opens, **poses):
+    """Laid over anything while it lifts its voice: `voice` is the mouth as wide open as it gets, by so many degrees, and goes along with what is heard of it. The other poses are how
+    it holds its neck and head for it: numbers as in `build`, `shakes` is a quiver."""
+    b = m.b
+    necks = [n for n in ("neck", "neck2", "neck3") if b.has(n)]
+    m.extra("voice", 1.0, lambda t: {"jaw": rx(opens), **({"nose": rx(-opens * 0.12)} if b.has("nose") else {})}, True)
+    for what, to in poses.items():
+        def f(t, to=to):
+            # It is not held stiffly.
+            sway, q = np.sin(TAU * t / 2.4), to.get("shakes", 0) * np.sin(TAU * 10 * t)
+            turns = {n: rx((to.get("neck", 0) + 0.8 * sway) / len(necks)) for n in necks}
+            turns["head"] = rx(to.get("head", 0) + 1.2 * np.sin(TAU * t / 1.2 + 1) + q)
+            for s in "lr":
+                if b.has(f"ear_{s}"):
+                    turns[f"ear_{s}"] = rx(-to.get("ear", 0) + q)
+            return turns
+        m.extra(what, 2.4, f, True)
+
+
+def turning(m, stand, round_, long, lift=0.07):
+    """Turns on the spot step by step: a foot that stands stays where it is while the body comes round over it, `round_` degrees in a stride."""
+    b = m.b
+    # A hind foot, the front one of its side, and the same on the other.
+    first = {"hind_l": 0.0, "fore_l": 0.25, "hind_r": 0.5, "fore_r": 0.75}
+    stands = 0.74
+    for name, way in (("turn_l", 1), ("turn_r", -1)):
+        def f(t, way=way):
+            u = t / long
+            out = {"necky": way * 16, "heady": way * 6, "chesty": way * 4, "spine2y": way * 3, "spine1y": way * 2}
+            for leg, off in first.items():
+                k, s = SHORT[leg], SIDES[leg[-1]]
+                own = lambda c: stand.get(f"{k[0]}.{c}", 0.0) + stand.get(f"{k}.{c}", 0.0)  # noqa: B023, E731
+                at = b.at[b.legs(leg)[3]] + V(s * own("x"), 0, own("z")) * b.tall
+                v = (u - off) % 1.0
+                if v < stands:
+                    a, up = round_ * stands * (0.5 - v / stands), 0.0
+                else:
+                    w = (v - stands) / (1 - stands)
+                    a, up = round_ * stands * (smooth(w) - 0.5), np.sin(np.pi * w) ** 1.3
+                go = ry(way * a) @ V(at[0], 0, at[2]) - V(at[0], 0, at[2])
+                out.update({f"{k}.x": s * go[0] / b.tall, f"{k}.z": go[2] / b.tall, f"{k}.w": s * way * a, f"{k}.y": lift * up, f"{k}.s": 22 * up, f"{k}.p": 30 * up})
+                # The weight goes to the other side before a foot is lifted.
+                out["x"] = out.get("x", 0.0) - s * 0.012 * np.cos(TAU * (v - stands - 0.13))
+            return add(stand, out, {"y": -0.012})
+        m.pose(name, long, f, marks=[((off + stands + (1 - stands)) % 1.0 * long, "step") for off in sorted(first.values())])
+        m.made[name]["turns"] = np.radians(round_) / long
+
+
 def leaps(m, stand, much=1.0, long=0.8):
     """over something: off the hind legs, all four drawn up, down on the front ones; the game carries the body"""
     up = {"pitch": -24 * much, "spine1": 2, "spine2": 4, "chest": 5, "neck": 10, "level": 0.7, "ear": 14, "tail": 26}
@@ -892,6 +1026,9 @@ def stag(m, _=None):
     m.native("hit", "hit_stand_l01", False, e=40, rate=45)
     shakes(m, stand, 1.5, 0.8)
     leaps(m, stand, 0.9, 0.9)
+    turning(m, stand, 38, 1.15, 0.09)
+    # A roaring stag stretches its neck ahead and lays the antlers back.
+    calls(m, 21, call=dict(neck=15, head=-30, ear=22), bark=dict(neck=-5, head=-5), cry=dict(neck=-10, head=-18, ear=24))
     ears(m)
 
 
@@ -918,7 +1055,8 @@ def cow(m, deer):
     e = alive(b, 8, 31, 6, 26, tail=5, sway=0.8, pitch=2, every=2.0)
 
     def grazes(t):
-        side = 15 * np.sin(TAU * t / 8)
+        # Its near foot stands ahead on the left.
+        side = 13 * np.sin(TAU * t / 8) - 5
         tear = np.sin(TAU * 1.0 * t)
         return add(graze, {"necky": side, "heady": side * 0.4, "neck": 1.6 * tear, "head": -5 * max(tear, 0), "headr": 4 * np.sin(TAU * t / 8 + 1)}, cud(t, 1.0, 0.8), swish(t, 1.6), swish(t, 5.4, -1), e(t))
     m.pose("eat", 8, grazes)
@@ -949,13 +1087,15 @@ def cow(m, deer):
         return f
     bare = ("jaw", "ear", "lid", "tongue")
     nod = lambda low, t: lambda q, u: (bows(q, low + 3 * np.cos(TAU * 2 * u)), t(q, u))[0]  # noqa: E731
-    m.gait("walk", borrow(b, deer, "walkslow", 1.0, 0.8, 0.8, more=nod(8, tail(3, 5, 1)), take=bare), 1.45)
+    m.gait("walk", borrow(b, deer, "walkslow", 1.18, 0.8, 0.8, more=nod(8, tail(3, 5, 1)), take=bare), 1.40)
     m.gait("trot", borrow(b, deer, "trot", 0.62, 0.8, 0.8, more=nod(2, tail(18, 5, 2)), take=bare), 0.78)
     m.gait("run", borrow(b, deer, "run", 0.72, 0.8, 0.85, more=nod(3, tail(58, 7, 1)), take=bare), 0.56)
     flinch(m, stand)
     shakes(m, stand, 1.3, 0.55)
     leaps(m, stand, 0.55, 0.9)
+    turning(m, stand, 30, 1.6, 0.06)
     ears(m)
+    calls(m, 17, call=dict(neck=-9, head=-15, ear=14), cry=dict(neck=-14, head=-18, ear=26))
     sweep(m)
 
 
@@ -976,7 +1116,7 @@ def hare(m, _=None):
     sniff = lambda t, r=5.0: {"nose": 9 * np.sin(TAU * r * t)}  # noqa: E731
     life = alive(b, 9.0, 11, 22, 22, tail=3, sway=0, pitch=6, every=2.4)
     m.native("stand", "rabbit_rabbit_idle", e=271, life=life)
-    m.gait("walk", native(b, "rabbit_rabbit_walkslow_f"), 0.95)
+    m.gait("walk", native(b, "rabbit_rabbit_walkslow_f"), 0.72)
 
     e = alive(b, 6, 31, 9, 16, tail=2, sway=0, pitch=2, every=1.9)
     graze = snout(b, {"f.z": 0.06, "spine2": 2, "chest": 6, "head": 10, "ear": 12}, 0.01, hi=90)
@@ -1017,6 +1157,8 @@ def hare(m, _=None):
     hop = bound[[int(round(u % 1 * (len(bound) - 1))) for u in np.linspace(0.42, 1.08, 17)]]
     hop[:, 1:, 1, 3] += (0.12 * b.tall * np.sin(np.pi * np.linspace(0, 1, 17)))[:, None]
     m.native("leap", hop, False)
+    turning(m, {}, 50, 0.5, 0.16)
+    calls(m, 15, cry=dict(neck=-6, head=-10, ear=30))
     ears(m)
 
 
@@ -1090,6 +1232,8 @@ def cat(m, g):
     shakes(m, stand, 1.0, 0.8)
     leaps(m, stand, 1.15, 0.7)
     flinch(m, stand)
+    turning(m, stand, 50, 0.62, 0.12)
+    calls(m, 18, call=dict(neck=-3, head=-8), cry=dict(neck=4, head=-5, ear=40))
     ears(m)
 
 
@@ -1108,7 +1252,10 @@ def graph(m):
     has = made.__contains__
     states = {k: {"clip": k} for k in ("stand", "eat", "alert", "lie", "sleep", "sit", "freeze", "threat", "down", "up", "sitdown", "situp", "rise", "bite", "hit", "shake", "groom", "stretch", "howl") if has(k)}
     gaits = sorted((round(made[k]["speed"], 3), k) for k in ("walk", "pace", "trot", "lope", "run", "sprint") if has(k))
-    states["go"] = {"by": "speed", "mix": [list(g) for g in gaits]}
+    # As quick as the feet need it: setting off and stopping they slide no more than on the way.
+    states["go"] = {"by": "speed", "mix": [list(g) for g in gaits], "strides": True, "paces": [0.45, 1.7]}
+    for k in ("turn_l", "turn_r"):
+        states[k] = {"clip": k, "pace": "turns", "goes": round(made[k]["turns"], 3), "paces": [0.5, 2.2]}
     if has("sneak"):
         states["sneak"] = {"clip": "sneak", "pace": "speed", "goes": round(made["sneak"]["speed"], 3)}
     states["leap"] = {"clip": "leap", "follows": "climb"}
@@ -1116,8 +1263,11 @@ def graph(m):
         states["spring"] = {"clip": "up", "pace": 2.6}
     go = []
 
+    # What is heavy changes slowly; what is done in fright or by a blow is as quick for all.
+    heavy = float(np.clip(np.sqrt(m.b.tall / 0.75), 0.65, 1.35))
+
     def way(a, to, when, time):
-        go.append({"from": a, "to": to, "when": when, "time": time})
+        go.append({"from": a, "to": to, "when": when, "time": round(time * heavy, 3) if time >= 0.2 else time})
     quick = [k for k in states if k not in ("leap",)]
     for a in quick:
         way(a, "leap", "climbing == 9", 0.09)
@@ -1126,7 +1276,7 @@ def graph(m):
     for a in quick:
         if has("bite") and a not in ("bite", "down", "up", "spring"):
             way(a, "bite", "bites > 0.5", 0.06)
-        if has("hit") and a in ("stand", "eat", "alert", "go", "sit", "freeze", "threat"):
+        if has("hit") and a in ("stand", "eat", "alert", "go", "sit", "freeze", "threat", "turn_l", "turn_r"):
             way(a, "hit", "hurts > 0.5", 0.05)
     if has("bite"):
         way("bite", "go", "done && speed > 0.1", 0.12)
@@ -1175,39 +1325,57 @@ def graph(m):
         way("rise", "go", "speed > 0.12", 0.12)
         way("rise", "alert", "done", 0.1)
     rest = [k for k in ("stand", "eat", "alert", "freeze", "threat", "shake", "stretch", "howl") if has(k)] + ([] if has("sit") else [k for k in ("groom",) if has(k)])
-    calm = {"eat": 0.5, "alert": 0.28, "freeze": 0.18, "threat": 0.2, "stand": 0.45}
-    for a in rest:
+    calm = {"eat": 1.0, "alert": 0.5, "freeze": 0.2, "threat": 0.25, "stand": 0.7}
+    # Round on the spot step by step, and then on with what it was at.
+    turns = ("turn_l", "turn_r")
+    for a in [k for k in rest if k not in ("shake", "stretch", "howl", "groom")]:
+        way(a, "turn_l", "turn > 0.12 && speed < 0.1", 0.35)
+        way(a, "turn_r", "turn < -0.12 && speed < 0.1", 0.35)
+    way("turn_l", "turn_r", "turn < -0.12", 0.35)
+    way("turn_r", "turn_l", "turn > 0.12", 0.35)
+    for a in [*rest, *turns]:
         if has("sneak"):
-            way(a, "sneak", "mood == 8 && speed > 0.03", 0.3)
-        way(a, "go", "speed > 0.12", 0.25)
+            way(a, "sneak", "mood == 8 && speed > 0.03", 0.35)
+        way(a, "go", "speed > 0.12", 0.35)
     if has("sneak"):
         way("sneak", "go", "speed > 0.03 && mood != 8", 0.25)
         way("sneak", "stand", "speed < 0.03", 0.35)
-    for a in [*rest, "go"]:
-        still = " && speed < 0.1" if a == "go" else ""
+    for a in [*rest, "go", *turns]:
+        still = " && speed < 0.1" if a == "go" else " && turns < 0.06" if a in turns else ""
         for to, mood in MOODS.items():
             if to in ("stand", "go", "sneak") or to == a or not has(to):
                 continue
             by = {"lie": "down", "sleep": "down", "sit": "sitdown", "alert": "rise"}.get(to)
-            to, time = (by, 0.3 if by != "rise" else 0.12) if by and has(by) else (to, calm.get(to, 0.5))
+            to, time = (by, 0.4 if by != "rise" else 0.15) if by and has(by) else (to, calm.get(to, 0.6))
             if to != a:
                 way(a, to, f"mood == {mood}" + still, time)
         if a in ("shake", "stretch", "howl", "groom"):
             way(a, "stand", "done", 0.25)
+        elif a in turns:
+            way(a, "stand", "mood < 2 && turns < 0.06", 0.45)
+            # Whatever it was told meanwhile: who has come round stands.
+            way(a, "stand", "turns < 0.02", 0.45)
         elif a != "stand":
-            way(a, "stand", "mood < 2 && speed < 0.1", 0.45)
+            way(a, "stand", "mood < 2 && speed < 0.1", 1.0 if a == "eat" else calm["stand"])
     for k, value in (("shake", "shakes"), ("stretch", "stretches"), ("howl", "howls"), ("groom", "grooms")):
         if has(k) and not (k == "groom" and has("sit")):
             way("stand", k, f"{value} > 0.5", 0.18)
     layers = [{"start": "stand", "states": states, "go": go}]
+    for k, value in (("voice", "voice"), ("call", "calls"), ("bark", "barks"), ("cry", "cries")):
+        if has(k):
+            layers.append({"adds": True, "weight": value, "start": k, "states": {k: {"clip": k}}, "go": []})
     for k, value in (("twitch", "twitches"), ("swish", "swishes")):
         if has(k):
             layers.append({"adds": True, "start": "still", "states": {"still": {"clip": "none"}, k: {"clip": k}},
                            "go": [{"from": "still", "to": k, "when": f"{value} > 0.5", "time": 0.02}, {"from": k, "to": "still", "when": "done", "time": 0.02}]})
-    values = ("mood", "speed", "fear", "bites", "hurts", "climb", "climbing", "shakes", "stretches", "howls", "grooms", "twitches", "swishes")
+    values = ("mood", "speed", "turn", "turns", "fear", "bites", "hurts", "climb", "climbing", "shakes", "stretches", "howls", "grooms", "twitches", "swishes", "voice", "calls", "barks", "cries")
     necks = [n for n in ("neck", "neck2", "neck3", "head") if m.b.has(n)]
+    # The head comes round first, a large one slower. Feeding and asleep it looks at nobody.
+    # In the order in which it puts them down when it walks.
+    legs = [[n for n in m.b.names if n.startswith(f"{w}_")] for w in ("fore_l", "hind_r", "fore_r", "hind_l")]
     return {"clips": {c: f"{name}_{c}.e3a" for c in made}, "values": {v: 0 for v in values}, "layers": layers,
-            "looks": {"bones": necks, "most": 70, "in": [k for k in ("alert", "sit", "threat") if has(k)]}}
+            "paws": [[leg[0], leg[1], leg[-1]] for leg in legs],
+            "looks": {"bones": necks, "most": 62, "pace": round(float(np.clip(150 / m.b.tall, 90, 360))), "in": [k for k in ("stand", "alert", "go", "turn_l", "turn_r", "lie", "sit", "threat") if k in states]}}
 
 
 def limbs(b):
