@@ -13,10 +13,16 @@
   "run": "jelen_run.e3a",
   "sprint": "jelen_sprint.e3a",
   "hit": "jelen_hit.e3a",
+  "start": "jelen_start.e3a",
+  "sneak": "jelen_sneak.e3a",
   "shake": "jelen_shake.e3a",
   "leap": "jelen_leap.e3a",
   "turn_l": "jelen_turn_l.e3a",
   "turn_r": "jelen_turn_r.e3a",
+  "bend_l": "jelen_bend_l.e3a",
+  "bend_r": "jelen_bend_r.e3a",
+  "stamp": "jelen_stamp.e3a",
+  "groom": "jelen_groom.e3a",
   "voice": "jelen_voice.e3a",
   "call": "jelen_call.e3a",
   "bark": "jelen_bark.e3a",
@@ -40,6 +46,9 @@
   "grooms": 0,
   "twitches": 0,
   "swishes": 0,
+  "stamps": 0,
+  "bends_l": 0,
+  "bends_r": 0,
   "voice": 0,
   "calls": 0,
   "barks": 0,
@@ -76,6 +85,15 @@
     "shake": {
      "clip": "shake"
     },
+    "groom": {
+     "clip": "groom"
+    },
+    "start": {
+     "clip": "start"
+    },
+    "stamp": {
+     "clip": "stamp"
+    },
     "go": {
      "by": "speed",
      "mix": [
@@ -109,7 +127,7 @@
     "turn_l": {
      "clip": "turn_l",
      "pace": "turns",
-     "goes": 0.577,
+     "goes": 1.083,
      "paces": [
       0.5,
       2.2
@@ -118,11 +136,16 @@
     "turn_r": {
      "clip": "turn_r",
      "pace": "turns",
-     "goes": 0.577,
+     "goes": 1.083,
      "paces": [
       0.5,
       2.2
      ]
+    },
+    "sneak": {
+     "clip": "sneak",
+     "pace": "speed",
+     "goes": 0.789
     },
     "leap": {
      "clip": "leap",
@@ -189,6 +212,24 @@
      "time": 0.09
     },
     {
+     "from": "groom",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "start",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "stamp",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
      "from": "go",
      "to": "leap",
      "when": "climbing == 9",
@@ -202,6 +243,12 @@
     },
     {
      "from": "turn_r",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "sneak",
      "to": "leap",
      "when": "climbing == 9",
      "time": 0.09
@@ -366,37 +413,115 @@
      "from": "stand",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.406
+     "time": 0.255
     },
     {
      "from": "stand",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.406
+     "time": 0.255
     },
     {
      "from": "eat",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.406
+     "time": 0.522
     },
     {
      "from": "eat",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.406
+     "time": 0.522
     },
     {
      "from": "alert",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.406
+     "time": 0.255
     },
     {
      "from": "alert",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.406
+     "time": 0.255
+    },
+    {
+     "from": "go",
+     "to": "turn_l",
+     "when": "turn > 0.12 && speed < 0.1",
+     "time": 0.255
+    },
+    {
+     "from": "go",
+     "to": "turn_r",
+     "when": "turn < -0.12 && speed < 0.1",
+     "time": 0.255
+    },
+    {
+     "from": "sneak",
+     "to": "turn_l",
+     "when": "turn > 0.12 && speed < 0.1",
+     "time": 0.255
+    },
+    {
+     "from": "sneak",
+     "to": "turn_r",
+     "when": "turn < -0.12 && speed < 0.1",
+     "time": 0.255
+    },
+    {
+     "from": "stand",
+     "to": "start",
+     "when": "speed > 0.12 && fear > 0.5",
+     "time": 0.08
+    },
+    {
+     "from": "eat",
+     "to": "start",
+     "when": "speed > 0.12 && fear > 0.5",
+     "time": 0.08
+    },
+    {
+     "from": "alert",
+     "to": "start",
+     "when": "speed > 0.12 && fear > 0.5",
+     "time": 0.08
+    },
+    {
+     "from": "shake",
+     "to": "start",
+     "when": "speed > 0.12 && fear > 0.5",
+     "time": 0.08
+    },
+    {
+     "from": "stamp",
+     "to": "start",
+     "when": "speed > 0.12 && fear > 0.5",
+     "time": 0.08
+    },
+    {
+     "from": "groom",
+     "to": "start",
+     "when": "speed > 0.12 && fear > 0.5",
+     "time": 0.08
+    },
+    {
+     "from": "turn_l",
+     "to": "start",
+     "when": "speed > 0.12 && fear > 0.5",
+     "time": 0.08
+    },
+    {
+     "from": "turn_r",
+     "to": "start",
+     "when": "speed > 0.12 && fear > 0.5",
+     "time": 0.08
+    },
+    {
+     "from": "start",
+     "to": "go",
+     "when": "done",
+     "time": 0.14
     },
     {
      "from": "turn_l",
@@ -412,8 +537,20 @@
     },
     {
      "from": "stand",
+     "to": "sneak",
+     "when": "mood == 8 && speed > 0.03",
+     "time": 0.406
+    },
+    {
+     "from": "stand",
      "to": "go",
      "when": "speed > 0.12",
+     "time": 0.406
+    },
+    {
+     "from": "eat",
+     "to": "sneak",
+     "when": "mood == 8 && speed > 0.03",
      "time": 0.406
     },
     {
@@ -424,14 +561,56 @@
     },
     {
      "from": "alert",
+     "to": "sneak",
+     "when": "mood == 8 && speed > 0.03",
+     "time": 0.406
+    },
+    {
+     "from": "alert",
      "to": "go",
      "when": "speed > 0.12",
      "time": 0.406
     },
     {
      "from": "shake",
+     "to": "sneak",
+     "when": "mood == 8 && speed > 0.03",
+     "time": 0.406
+    },
+    {
+     "from": "shake",
      "to": "go",
      "when": "speed > 0.12",
+     "time": 0.406
+    },
+    {
+     "from": "stamp",
+     "to": "sneak",
+     "when": "mood == 8 && speed > 0.03",
+     "time": 0.406
+    },
+    {
+     "from": "stamp",
+     "to": "go",
+     "when": "speed > 0.12",
+     "time": 0.406
+    },
+    {
+     "from": "groom",
+     "to": "sneak",
+     "when": "mood == 8 && speed > 0.03",
+     "time": 0.406
+    },
+    {
+     "from": "groom",
+     "to": "go",
+     "when": "speed > 0.12",
+     "time": 0.406
+    },
+    {
+     "from": "turn_l",
+     "to": "sneak",
+     "when": "mood == 8 && speed > 0.03",
      "time": 0.406
     },
     {
@@ -442,9 +621,33 @@
     },
     {
      "from": "turn_r",
+     "to": "sneak",
+     "when": "mood == 8 && speed > 0.03",
+     "time": 0.406
+    },
+    {
+     "from": "turn_r",
      "to": "go",
      "when": "speed > 0.12",
      "time": 0.406
+    },
+    {
+     "from": "sneak",
+     "to": "go",
+     "when": "speed > 0.03 && mood != 8",
+     "time": 0.29
+    },
+    {
+     "from": "sneak",
+     "to": "stand",
+     "when": "speed < 0.03",
+     "time": 0.406
+    },
+    {
+     "from": "go",
+     "to": "sneak",
+     "when": "mood == 8 && speed < 1.6",
+     "time": 0.581
     },
     {
      "from": "stand",
@@ -544,6 +747,60 @@
     },
     {
      "from": "shake",
+     "to": "stand",
+     "when": "done",
+     "time": 0.29
+    },
+    {
+     "from": "stamp",
+     "to": "eat",
+     "when": "mood == 2",
+     "time": 1.161
+    },
+    {
+     "from": "stamp",
+     "to": "down",
+     "when": "mood == 4",
+     "time": 0.464
+    },
+    {
+     "from": "stamp",
+     "to": "down",
+     "when": "mood == 5",
+     "time": 0.464
+    },
+    {
+     "from": "stamp",
+     "to": "alert",
+     "when": "done",
+     "time": 0.29
+    },
+    {
+     "from": "groom",
+     "to": "eat",
+     "when": "mood == 2",
+     "time": 1.161
+    },
+    {
+     "from": "groom",
+     "to": "alert",
+     "when": "mood == 3",
+     "time": 0.581
+    },
+    {
+     "from": "groom",
+     "to": "down",
+     "when": "mood == 4",
+     "time": 0.464
+    },
+    {
+     "from": "groom",
+     "to": "down",
+     "when": "mood == 5",
+     "time": 0.464
+    },
+    {
+     "from": "groom",
      "to": "stand",
      "when": "done",
      "time": 0.29
@@ -655,8 +912,42 @@
      "to": "shake",
      "when": "shakes > 0.5",
      "time": 0.18
+    },
+    {
+     "from": "stand",
+     "to": "groom",
+     "when": "grooms > 0.5",
+     "time": 0.18
+    },
+    {
+     "from": "alert",
+     "to": "stamp",
+     "when": "stamps > 0.5",
+     "time": 0.12
     }
    ]
+  },
+  {
+   "adds": true,
+   "weight": "bends_l",
+   "start": "bend_l",
+   "states": {
+    "bend_l": {
+     "clip": "bend_l"
+    }
+   },
+   "go": []
+  },
+  {
+   "adds": true,
+   "weight": "bends_r",
+   "start": "bend_r",
+   "states": {
+    "bend_r": {
+     "clip": "bend_r"
+    }
+   },
+   "go": []
   },
   {
    "adds": true,

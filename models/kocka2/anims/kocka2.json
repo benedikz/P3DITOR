@@ -46,6 +46,9 @@
   "grooms": 0,
   "twitches": 0,
   "swishes": 0,
+  "stamps": 0,
+  "bends_l": 0,
+  "bends_r": 0,
   "voice": 0,
   "calls": 0,
   "barks": 0,
@@ -693,61 +696,85 @@
      "from": "stand",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.227
+     "time": 0.143
     },
     {
      "from": "stand",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.227
+     "time": 0.143
     },
     {
      "from": "eat",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.227
+     "time": 0.293
     },
     {
      "from": "eat",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.227
+     "time": 0.293
     },
     {
      "from": "alert",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.227
+     "time": 0.143
     },
     {
      "from": "alert",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.227
+     "time": 0.143
     },
     {
      "from": "freeze",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.227
+     "time": 0.143
     },
     {
      "from": "freeze",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.227
+     "time": 0.143
     },
     {
      "from": "threat",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.227
+     "time": 0.143
     },
     {
      "from": "threat",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.227
+     "time": 0.143
+    },
+    {
+     "from": "go",
+     "to": "turn_l",
+     "when": "turn > 0.12 && speed < 0.1",
+     "time": 0.143
+    },
+    {
+     "from": "go",
+     "to": "turn_r",
+     "when": "turn < -0.12 && speed < 0.1",
+     "time": 0.143
+    },
+    {
+     "from": "sneak",
+     "to": "turn_l",
+     "when": "turn > 0.12 && speed < 0.1",
+     "time": 0.143
+    },
+    {
+     "from": "sneak",
+     "to": "turn_r",
+     "when": "turn < -0.12 && speed < 0.1",
+     "time": 0.143
     },
     {
      "from": "turn_l",

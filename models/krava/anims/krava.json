@@ -15,6 +15,8 @@
   "leap": "krava_leap.e3a",
   "turn_l": "krava_turn_l.e3a",
   "turn_r": "krava_turn_r.e3a",
+  "bend_l": "krava_bend_l.e3a",
+  "bend_r": "krava_bend_r.e3a",
   "twitch": "krava_twitch.e3a",
   "voice": "krava_voice.e3a",
   "call": "krava_call.e3a",
@@ -38,6 +40,9 @@
   "grooms": 0,
   "twitches": 0,
   "swishes": 0,
+  "stamps": 0,
+  "bends_l": 0,
+  "bends_r": 0,
   "voice": 0,
   "calls": 0,
   "barks": 0,
@@ -99,7 +104,7 @@
     "turn_l": {
      "clip": "turn_l",
      "pace": "turns",
-     "goes": 0.327,
+     "goes": 0.683,
      "paces": [
       0.5,
       2.2
@@ -108,7 +113,7 @@
     "turn_r": {
      "clip": "turn_r",
      "pace": "turns",
-     "goes": 0.327,
+     "goes": 0.683,
      "paces": [
       0.5,
       2.2
@@ -356,37 +361,49 @@
      "from": "stand",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.449
+     "time": 0.283
     },
     {
      "from": "stand",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.449
+     "time": 0.283
     },
     {
      "from": "eat",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.449
+     "time": 0.578
     },
     {
      "from": "eat",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.449
+     "time": 0.578
     },
     {
      "from": "alert",
      "to": "turn_l",
      "when": "turn > 0.12 && speed < 0.1",
-     "time": 0.449
+     "time": 0.283
     },
     {
      "from": "alert",
      "to": "turn_r",
      "when": "turn < -0.12 && speed < 0.1",
-     "time": 0.449
+     "time": 0.283
+    },
+    {
+     "from": "go",
+     "to": "turn_l",
+     "when": "turn > 0.12 && speed < 0.1",
+     "time": 0.283
+    },
+    {
+     "from": "go",
+     "to": "turn_r",
+     "when": "turn < -0.12 && speed < 0.1",
+     "time": 0.283
     },
     {
      "from": "turn_l",
@@ -647,6 +664,28 @@
      "time": 0.18
     }
    ]
+  },
+  {
+   "adds": true,
+   "weight": "bends_l",
+   "start": "bend_l",
+   "states": {
+    "bend_l": {
+     "clip": "bend_l"
+    }
+   },
+   "go": []
+  },
+  {
+   "adds": true,
+   "weight": "bends_r",
+   "start": "bend_r",
+   "states": {
+    "bend_r": {
+     "clip": "bend_r"
+    }
+   },
+   "go": []
   },
   {
    "adds": true,

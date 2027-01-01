@@ -278,7 +278,8 @@
   "pace": 1.527,
   "trot": 4.274,
   "run": 10.776,
-  "sprint": 13.74
+  "sprint": 13.74,
+  "sneak": 0.789
  },
  "long_of": {
   "stand": 10.667,
@@ -294,10 +295,16 @@
   "run": 0.42,
   "sprint": 0.36,
   "hit": 0.867,
+  "start": 0.333,
+  "sneak": 1.5,
   "shake": 1.5,
   "leap": 0.9,
-  "turn_l": 1.15,
-  "turn_r": 1.15,
+  "turn_l": 1.45,
+  "turn_r": 1.45,
+  "bend_l": 0.5,
+  "bend_r": 0.5,
+  "stamp": 1.9,
+  "groom": 5.0,
   "voice": 1.0,
   "call": 2.4,
   "bark": 2.4,
