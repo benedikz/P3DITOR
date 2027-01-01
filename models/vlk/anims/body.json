@@ -1,0 +1,298 @@
+{
+ "height": 0.896,
+ "long": 1.714,
+ "feet": {
+  "stride": 1.376,
+  "at": [
+   [
+    0.088,
+    0.361
+   ],
+   [
+    -0.088,
+    0.362
+   ],
+   [
+    0.084,
+    -0.404
+   ],
+   [
+    -0.084,
+    -0.404
+   ]
+  ]
+ },
+ "limbs": [
+  {
+   "bone": "pelvis",
+   "radius": 0.0902,
+   "share": 0.27,
+   "to": [
+    -0.0,
+    0.0086,
+    0.2433
+   ]
+  },
+  {
+   "bone": "chest",
+   "on": "pelvis",
+   "radius": 0.0902,
+   "share": 0.33,
+   "times": 2,
+   "cone": 18,
+   "twist": 14,
+   "from": [
+    0.0,
+    -0.0026,
+    -0.073
+   ],
+   "to": [
+    -0.0,
+    0.003,
+    0.0852
+   ]
+  },
+  {
+   "bone": "neck",
+   "on": "chest",
+   "radius": 0.0531,
+   "share": 0.09,
+   "times": 2.5,
+   "cone": 45,
+   "twist": 30,
+   "to": "head"
+  },
+  {
+   "bone": "head",
+   "on": "neck",
+   "radius": 0.0531,
+   "share": 0.05,
+   "times": 8,
+   "cone": 40,
+   "twist": 30,
+   "to": [
+    0.0414,
+    0.0671,
+    0.0535
+   ]
+  },
+  {
+   "bone": "fore_l_1",
+   "on": "chest",
+   "radius": 0.0428,
+   "share": 0.035,
+   "times": 0.5,
+   "cone": 50,
+   "twist": 12,
+   "to": "fore_l_2"
+  },
+  {
+   "bone": "fore_l_2",
+   "on": "fore_l_1",
+   "radius": 0.0351,
+   "share": 0.02,
+   "times": 0.4,
+   "bends": [
+    -70,
+    70
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "to": "fore_l_3"
+  },
+  {
+   "bone": "fore_l_3",
+   "on": "fore_l_2",
+   "radius": 0.0297,
+   "share": 0.01,
+   "times": 0.3,
+   "bends": [
+    -60,
+    60
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "to": [
+    -0.0032,
+    -0.0999,
+    0.0354
+   ]
+  },
+  {
+   "bone": "fore_r_1",
+   "on": "chest",
+   "radius": 0.0428,
+   "share": 0.035,
+   "times": 0.5,
+   "cone": 50,
+   "twist": 12,
+   "to": "fore_r_2"
+  },
+  {
+   "bone": "fore_r_2",
+   "on": "fore_r_1",
+   "radius": 0.0351,
+   "share": 0.02,
+   "times": 0.4,
+   "bends": [
+    -70,
+    70
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "to": "fore_r_3"
+  },
+  {
+   "bone": "fore_r_3",
+   "on": "fore_r_2",
+   "radius": 0.0298,
+   "share": 0.01,
+   "times": 0.3,
+   "bends": [
+    -60,
+    60
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "to": [
+    0.0032,
+    -0.0999,
+    0.0354
+   ]
+  },
+  {
+   "bone": "hind_l_1",
+   "on": "pelvis",
+   "radius": 0.0551,
+   "share": 0.035,
+   "times": 0.5,
+   "cone": 50,
+   "twist": 12,
+   "to": "hind_l_2"
+  },
+  {
+   "bone": "hind_l_2",
+   "on": "hind_l_1",
+   "radius": 0.0369,
+   "share": 0.02,
+   "times": 0.4,
+   "bends": [
+    -70,
+    70
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "to": "hind_l_3"
+  },
+  {
+   "bone": "hind_l_3",
+   "on": "hind_l_2",
+   "radius": 0.0259,
+   "share": 0.01,
+   "times": 0.3,
+   "bends": [
+    -60,
+    60
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "to": [
+    -0.0113,
+    -0.1788,
+    0.0221
+   ]
+  },
+  {
+   "bone": "hind_r_1",
+   "on": "pelvis",
+   "radius": 0.0551,
+   "share": 0.035,
+   "times": 0.5,
+   "cone": 50,
+   "twist": 12,
+   "to": "hind_r_2"
+  },
+  {
+   "bone": "hind_r_2",
+   "on": "hind_r_1",
+   "radius": 0.0369,
+   "share": 0.02,
+   "times": 0.4,
+   "bends": [
+    -70,
+    70
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "to": "hind_r_3"
+  },
+  {
+   "bone": "hind_r_3",
+   "on": "hind_r_2",
+   "radius": 0.0259,
+   "share": 0.01,
+   "times": 0.3,
+   "bends": [
+    -60,
+    60
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "to": [
+    0.0114,
+    -0.1788,
+    0.0221
+   ]
+  }
+ ],
+ "speeds": {
+  "walk": 1.433,
+  "trot": 4.614,
+  "run": 10.666,
+  "sneak": 0.395
+ },
+ "long_of": {
+  "stand": 10.0,
+  "alert": 5.0,
+  "eat": 9.0,
+  "lie": 11.0,
+  "sleep": 10.0,
+  "down": 2.3,
+  "up": 1.7,
+  "walk": 0.96,
+  "trot": 0.56,
+  "run": 0.36,
+  "howl": 6.033,
+  "sneak": 1.9,
+  "bite": 0.55,
+  "shake": 1.7,
+  "leap": 0.8,
+  "hit": 0.6,
+  "twitch": 0.42,
+  "none": 0.5
+ }
+}

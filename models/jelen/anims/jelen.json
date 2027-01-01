@@ -1,0 +1,509 @@
+{
+ "clips": {
+  "stand": "jelen_stand.e3a",
+  "eat": "jelen_eat.e3a",
+  "alert": "jelen_alert.e3a",
+  "lie": "jelen_lie.e3a",
+  "sleep": "jelen_sleep.e3a",
+  "down": "jelen_down.e3a",
+  "up": "jelen_up.e3a",
+  "walk": "jelen_walk.e3a",
+  "pace": "jelen_pace.e3a",
+  "trot": "jelen_trot.e3a",
+  "run": "jelen_run.e3a",
+  "sprint": "jelen_sprint.e3a",
+  "hit": "jelen_hit.e3a",
+  "shake": "jelen_shake.e3a",
+  "leap": "jelen_leap.e3a",
+  "twitch": "jelen_twitch.e3a",
+  "none": "jelen_none.e3a"
+ },
+ "values": {
+  "mood": 0,
+  "speed": 0,
+  "fear": 0,
+  "bites": 0,
+  "hurts": 0,
+  "climb": 0,
+  "climbing": 0,
+  "shakes": 0,
+  "stretches": 0,
+  "howls": 0,
+  "grooms": 0,
+  "twitches": 0,
+  "swishes": 0
+ },
+ "layers": [
+  {
+   "start": "stand",
+   "states": {
+    "stand": {
+     "clip": "stand"
+    },
+    "eat": {
+     "clip": "eat"
+    },
+    "alert": {
+     "clip": "alert"
+    },
+    "lie": {
+     "clip": "lie"
+    },
+    "sleep": {
+     "clip": "sleep"
+    },
+    "down": {
+     "clip": "down"
+    },
+    "up": {
+     "clip": "up"
+    },
+    "hit": {
+     "clip": "hit"
+    },
+    "shake": {
+     "clip": "shake"
+    },
+    "go": {
+     "by": "speed",
+     "mix": [
+      [
+       1.035,
+       "walk"
+      ],
+      [
+       1.527,
+       "pace"
+      ],
+      [
+       4.274,
+       "trot"
+      ],
+      [
+       10.776,
+       "run"
+      ],
+      [
+       13.74,
+       "sprint"
+      ]
+     ]
+    },
+    "leap": {
+     "clip": "leap",
+     "follows": "climb"
+    },
+    "spring": {
+     "clip": "up",
+     "pace": 2.6
+    }
+   },
+   "go": [
+    {
+     "from": "stand",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "eat",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "alert",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "lie",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "sleep",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "down",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "up",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "hit",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "shake",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "go",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "spring",
+     "to": "leap",
+     "when": "climbing == 9",
+     "time": 0.09
+    },
+    {
+     "from": "leap",
+     "to": "go",
+     "when": "climbing == 0 && speed > 0.1",
+     "time": 0.1
+    },
+    {
+     "from": "leap",
+     "to": "stand",
+     "when": "climbing == 0 && speed < 0.1",
+     "time": 0.2
+    },
+    {
+     "from": "stand",
+     "to": "hit",
+     "when": "hurts > 0.5",
+     "time": 0.05
+    },
+    {
+     "from": "eat",
+     "to": "hit",
+     "when": "hurts > 0.5",
+     "time": 0.05
+    },
+    {
+     "from": "alert",
+     "to": "hit",
+     "when": "hurts > 0.5",
+     "time": 0.05
+    },
+    {
+     "from": "go",
+     "to": "hit",
+     "when": "hurts > 0.5",
+     "time": 0.05
+    },
+    {
+     "from": "hit",
+     "to": "go",
+     "when": "done && speed > 0.1",
+     "time": 0.12
+    },
+    {
+     "from": "hit",
+     "to": "stand",
+     "when": "done",
+     "time": 0.2
+    },
+    {
+     "from": "lie",
+     "to": "spring",
+     "when": "fear > 0.5",
+     "time": 0.12
+    },
+    {
+     "from": "sleep",
+     "to": "spring",
+     "when": "fear > 0.5",
+     "time": 0.12
+    },
+    {
+     "from": "down",
+     "to": "spring",
+     "when": "fear > 0.5",
+     "time": 0.12
+    },
+    {
+     "from": "lie",
+     "to": "up",
+     "when": "mood < 4",
+     "time": 0.35
+    },
+    {
+     "from": "lie",
+     "to": "up",
+     "when": "mood > 5",
+     "time": 0.35
+    },
+    {
+     "from": "sleep",
+     "to": "up",
+     "when": "mood < 4",
+     "time": 0.35
+    },
+    {
+     "from": "sleep",
+     "to": "up",
+     "when": "mood > 5",
+     "time": 0.35
+    },
+    {
+     "from": "down",
+     "to": "up",
+     "when": "done && mood < 4",
+     "time": 0.35
+    },
+    {
+     "from": "up",
+     "to": "go",
+     "when": "done && speed > 0.1",
+     "time": 0.2
+    },
+    {
+     "from": "spring",
+     "to": "go",
+     "when": "done && speed > 0.1",
+     "time": 0.12
+    },
+    {
+     "from": "up",
+     "to": "stand",
+     "when": "done",
+     "time": 0.25
+    },
+    {
+     "from": "spring",
+     "to": "stand",
+     "when": "done",
+     "time": 0.25
+    },
+    {
+     "from": "down",
+     "to": "lie",
+     "when": "done",
+     "time": 0.5
+    },
+    {
+     "from": "lie",
+     "to": "sleep",
+     "when": "mood == 5",
+     "time": 1.6
+    },
+    {
+     "from": "sleep",
+     "to": "lie",
+     "when": "mood == 4",
+     "time": 1.6
+    },
+    {
+     "from": "stand",
+     "to": "go",
+     "when": "speed > 0.12",
+     "time": 0.25
+    },
+    {
+     "from": "eat",
+     "to": "go",
+     "when": "speed > 0.12",
+     "time": 0.25
+    },
+    {
+     "from": "alert",
+     "to": "go",
+     "when": "speed > 0.12",
+     "time": 0.25
+    },
+    {
+     "from": "shake",
+     "to": "go",
+     "when": "speed > 0.12",
+     "time": 0.25
+    },
+    {
+     "from": "stand",
+     "to": "eat",
+     "when": "mood == 2",
+     "time": 0.5
+    },
+    {
+     "from": "stand",
+     "to": "alert",
+     "when": "mood == 3",
+     "time": 0.28
+    },
+    {
+     "from": "stand",
+     "to": "down",
+     "when": "mood == 4",
+     "time": 0.3
+    },
+    {
+     "from": "stand",
+     "to": "down",
+     "when": "mood == 5",
+     "time": 0.3
+    },
+    {
+     "from": "eat",
+     "to": "alert",
+     "when": "mood == 3",
+     "time": 0.28
+    },
+    {
+     "from": "eat",
+     "to": "down",
+     "when": "mood == 4",
+     "time": 0.3
+    },
+    {
+     "from": "eat",
+     "to": "down",
+     "when": "mood == 5",
+     "time": 0.3
+    },
+    {
+     "from": "eat",
+     "to": "stand",
+     "when": "mood < 2 && speed < 0.1",
+     "time": 0.45
+    },
+    {
+     "from": "alert",
+     "to": "eat",
+     "when": "mood == 2",
+     "time": 0.5
+    },
+    {
+     "from": "alert",
+     "to": "down",
+     "when": "mood == 4",
+     "time": 0.3
+    },
+    {
+     "from": "alert",
+     "to": "down",
+     "when": "mood == 5",
+     "time": 0.3
+    },
+    {
+     "from": "alert",
+     "to": "stand",
+     "when": "mood < 2 && speed < 0.1",
+     "time": 0.45
+    },
+    {
+     "from": "shake",
+     "to": "eat",
+     "when": "mood == 2",
+     "time": 0.5
+    },
+    {
+     "from": "shake",
+     "to": "alert",
+     "when": "mood == 3",
+     "time": 0.28
+    },
+    {
+     "from": "shake",
+     "to": "down",
+     "when": "mood == 4",
+     "time": 0.3
+    },
+    {
+     "from": "shake",
+     "to": "down",
+     "when": "mood == 5",
+     "time": 0.3
+    },
+    {
+     "from": "shake",
+     "to": "stand",
+     "when": "done",
+     "time": 0.25
+    },
+    {
+     "from": "go",
+     "to": "eat",
+     "when": "mood == 2 && speed < 0.1",
+     "time": 0.5
+    },
+    {
+     "from": "go",
+     "to": "alert",
+     "when": "mood == 3 && speed < 0.1",
+     "time": 0.28
+    },
+    {
+     "from": "go",
+     "to": "down",
+     "when": "mood == 4 && speed < 0.1",
+     "time": 0.3
+    },
+    {
+     "from": "go",
+     "to": "down",
+     "when": "mood == 5 && speed < 0.1",
+     "time": 0.3
+    },
+    {
+     "from": "go",
+     "to": "stand",
+     "when": "mood < 2 && speed < 0.1",
+     "time": 0.45
+    },
+    {
+     "from": "stand",
+     "to": "shake",
+     "when": "shakes > 0.5",
+     "time": 0.18
+    }
+   ]
+  },
+  {
+   "adds": true,
+   "start": "still",
+   "states": {
+    "still": {
+     "clip": "none"
+    },
+    "twitch": {
+     "clip": "twitch"
+    }
+   },
+   "go": [
+    {
+     "from": "still",
+     "to": "twitch",
+     "when": "twitches > 0.5",
+     "time": 0.02
+    },
+    {
+     "from": "twitch",
+     "to": "still",
+     "when": "done",
+     "time": 0.02
+    }
+   ]
+  }
+ ],
+ "looks": {
+  "bones": [
+   "neck",
+   "neck2",
+   "neck3",
+   "head"
+  ],
+  "most": 70,
+  "in": [
+   "alert"
+  ]
+ }
+}
